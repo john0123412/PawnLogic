@@ -18,6 +18,11 @@ class RuntimeState:
 
     # Model state.
     current_model: str = ""
+
+    # Active mode profile (config.modes). Process state only: deliberately
+    # outside dynamic_config so session snapshots cannot change it.
+    mode_profile: str = ""
+    mode_profile_source: str = "default"
     current_worker: str = "auto"
 
     # Compute tier, initialized from config.tiers and mutable at runtime.

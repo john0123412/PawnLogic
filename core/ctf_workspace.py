@@ -957,6 +957,22 @@ def challenge_write_target_or_none(cwd: str | Path, path: str) -> Path | None:
         return None
 
 
+def challenge_write_target_for_active_mode(cwd: str | Path, path: str) -> Path | None:
+    """Layout redirect target, only in a challenge-layout mode (ctf preset).
+
+    In pentest mode layout filenames follow the ordinary session-workspace
+    fence in the caller, so this returns None there.
+    """
+    try:
+        from config.modes import current_mode_profile
+
+        if current_mode_profile().workspace_layout != "challenge":
+            return None
+    except Exception:
+        return None
+    return challenge_write_target_or_none(cwd, path)
+
+
 def resolve_within_challenge(challenge: Path, relative: str) -> Path:
     root = challenge.expanduser().resolve()
     resolved = (root / relative).resolve()

@@ -297,10 +297,11 @@ def _resolve_write_path(path: str) -> tuple:
             return "", f"SECURITY BLOCK: '{path}' is outside the workspace. Write under {WORKSPACE_DIR}/."
         return str(resolved), ""
 
-    # CTF challenge layout files stay in the initialized challenge directory.
-    from core.ctf_workspace import challenge_write_target_or_none
+    # CTF challenge layout files stay in the initialized challenge
+    # directory (challenge-layout modes only; see ctf_workspace).
+    from core.ctf_workspace import challenge_write_target_for_active_mode
 
-    challenge_target = challenge_write_target_or_none(_context_cwd(), path)
+    challenge_target = challenge_write_target_for_active_mode(_context_cwd(), path)
     if challenge_target is not None:
         return str(challenge_target), ""
 

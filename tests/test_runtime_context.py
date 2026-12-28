@@ -717,7 +717,7 @@ def test_mode_command_updates_state_and_legacy_flags():
         state.user_mode = True
         config.USER_MODE = True
 
-        asyncio.run(cmd_mode(CommandContext(verb="/mode", arg="", arg2="", session=object())))
+        asyncio.run(cmd_mode(CommandContext(verb="/mode", arg="debug", arg2="", session=object())))
 
         assert state.debug_mode is True
         assert state.user_mode is False

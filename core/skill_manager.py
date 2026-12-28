@@ -399,13 +399,32 @@ class SkillScanner:
             "_folder": skill_dir.name,
         }
 
-    def match(self, query: str, top_k: int = 3, min_score: int = 3) -> list[dict]:
+    def match(
+        self,
+        query: str,
+        top_k: int = 3,
+        min_score: int = 3,
+        mode_profile=None,
+    ) -> list[dict]:
         """Match skill packs by query and return a sorted list.
 
         min_score is the minimum threshold; below it packs are not returned to
         avoid noisy prompt injection.
+
+        Retrieval is mode-scoped: packs known to belong to another mode
+        profile are never returned (shared and user-installed packs are).
+        User-disabled packs are already excluded by scan_all(), so a pack
+        the mode allows but the user disabled stays unavailable.
         """
-        packs = self.scan_all()
+        if mode_profile is None:
+            from config.modes import current_mode_profile
+
+            mode_profile = current_mode_profile()
+        packs = [
+            pack
+            for pack in self.scan_all()
+            if mode_profile.allows_skill_pack(pack.get("_folder", ""))
+        ]
         if not packs or not query.strip():
             return []
 

@@ -295,7 +295,12 @@ def build_session_prompt(
     retrieve_knowledge: Callable[..., Any] | None = None,
     format_retrieval_hits: Callable[..., str] | None = None,
     plan_protocol: bool = True,
+    mode_profile: Any = None,
 ) -> PromptBuildResult:
+    if mode_profile is None:
+        from config.modes import current_mode_profile
+
+        mode_profile = current_mode_profile()
     knowledge_block = ""
     if knowledge_query:
         if retrieve_knowledge is not None and format_retrieval_hits is not None:
@@ -348,12 +353,47 @@ def build_session_prompt(
         f"Other available phases: {', '.join(other_phases)}\n\n"
     )
 
+    # Mode overlay: the active mode profile's preset guidance. It changes
+    # only on an explicit mode switch, so the prompt stays byte-stable
+    # across turns within one mode.
+    mode_overlay = mode_profile.prompt_overlay
+    if mode_overlay and not mode_overlay.endswith("\n"):
+        mode_overlay += "\n"
+    if mode_overlay:
+        mode_overlay += "\n"
+
+    # The per-challenge directory convention only applies in modes whose
+    # workspace layout is the challenge layout (the ctf preset).
+    challenge_layout = mode_profile.workspace_layout == "challenge"
+    ctf_directory_block = (
+        "=== CTF Challenge Directory ===\n"
+        "One challenge uses one directory, created by /ctf init (no name needed).\n"
+        "When the type is known, the directory is named <type>-<name>, such as pwn-babyheap:\n"
+        "  README.md   challenge statement, category, target, and current status\n"
+        "  memory.md   findings, hypotheses, and next steps while solving\n"
+        "  writeup.md  writeup after solving\n"
+        "  ctf.json    challenge metadata\n"
+        "  evidence/   attachments, captures, binaries, screenshots, raw responses\n"
+        "  scripts/    solve scripts and helper scripts\n"
+        "Put evidence in evidence/, scripts in scripts/, and progress notes in memory.md.\n"
+        "Do not scatter these files in the parent directory or the session workspace.\n"
+        "If the working directory is the challenge directory, use it in place; otherwise use the challenge subdirectory created by /ctf init.\n\n"
+        if challenge_layout
+        else ""
+    )
+    ctf_write_exception = (
+        "       Exception: after /ctf init, relative paths evidence/..., scripts/..., memory.md, README.md, and writeup.md go to the challenge directory.\n"
+        if challenge_layout
+        else ""
+    )
+
     prompt = (
         f"You are PawnLogic {version}, an expert AI assistant running in Linux/WSL2.\n"
         "Core Expertise: C/C++ development, Python, Cybersecurity (Pwn/CTF reverse engineering), "
         "and academic paper processing.\n\n"
 
-        + phase_block +
+        + phase_block
+        + mode_overlay +
 
         "=== Pwn/Security Expert Mindset ===\n"
         "When analyzing binaries or writing exploits, follow this Security Researcher paradigm:\n"
@@ -421,22 +461,10 @@ def build_session_prompt(
         "  RULE: All files produced by write_file must be written under ~/.pawnlogic/workspace/.\n"
         "       Relative paths are automatically redirected; absolute paths must stay inside the workspace.\n"
         "       Example: write_file(path='exploit.py', content=...) writes to ~/.pawnlogic/workspace/exploit.py\n"
-        "       Exception: after /ctf init, relative paths evidence/..., scripts/..., memory.md, README.md, and writeup.md go to the challenge directory.\n\n"
+        + ctf_write_exception + "\n"
+        + ctf_directory_block
 
-        "=== CTF Challenge Directory ===\n"
-        "One challenge uses one directory, created by /ctf init (no name needed).\n"
-        "When the type is known, the directory is named <type>-<name>, such as pwn-babyheap:\n"
-        "  README.md   challenge statement, category, target, and current status\n"
-        "  memory.md   findings, hypotheses, and next steps while solving\n"
-        "  writeup.md  writeup after solving\n"
-        "  ctf.json    challenge metadata\n"
-        "  evidence/   attachments, captures, binaries, screenshots, raw responses\n"
-        "  scripts/    solve scripts and helper scripts\n"
-        "Put evidence in evidence/, scripts in scripts/, and progress notes in memory.md.\n"
-        "Do not scatter these files in the parent directory or the session workspace.\n"
-        "If the working directory is the challenge directory, use it in place; otherwise use the challenge subdirectory created by /ctf init.\n\n"
-
-        f"Working dir : {cwd}\n"
+        + f"Working dir : {cwd}\n"
         # No wall-clock line here: the system prompt must stay byte-stable
         # for the whole session so provider prompt caches keep the prefix.
         f"Model       : {model_alias} ({model['id']})\n"

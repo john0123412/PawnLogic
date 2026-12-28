@@ -23,7 +23,8 @@ Commands in this module:
     /undo [n]             roll back last n turns
     /compact              summarize → clear (preserve pins)
     /think <prompt>       single-turn reasoning-mode invocation
-    /mode                 toggle USER ↔ DEV output mode
+    /mode [name|list]     show/switch mode profile (ctf/pentest);
+                          /mode debug|user switches output verbosity
     /abort                interrupt the active Turn and clear all queued input
 
 Module-private helpers (only used by these commands; intentionally kept
@@ -658,13 +659,101 @@ async def cmd_think(ctx: CommandContext) -> None:
 
 
 # ── /mode ───────────────────────────────────────────────────
+def _print_mode_summary(profile, *, source: str | None = None) -> None:
+    for line in profile.summary_lines():
+        _print(c(CYAN, f"  {line}"))
+    if source:
+        _print(c(GRAY, f"  source: {source}"))
+    output = "debug" if _runtime_state.debug_mode else "user-friendly"
+    _print(c(GRAY, f"  output: {output} (/mode debug|user to change)"))
+
+
+def _apply_mode_profile(ctx: CommandContext, profile) -> None:
+    """Apply a switched profile to the live session.
+
+    Permission always resets to the preset default, so an ``auto``
+    permission chosen in the previous mode never carries across a switch.
+    """
+    from config import AGENT_PHASES, MODELS
+    from config.modes import preferred_configured_alias
+    from core.operation_policy import set_permission_mode
+
+    set_permission_mode(profile.permission_mode)
+    session = ctx.session
+    phase = next(
+        (item for item in profile.phases if item in AGENT_PHASES), None
+    )
+    if phase is not None and hasattr(session, "current_phase"):
+        session.current_phase = phase
+    alias = preferred_configured_alias(profile, MODELS)
+    if alias is not None and hasattr(session, "model_alias"):
+        session.model_alias = alias
+    reset_prompt = getattr(session, "_reset_system_prompt", None)
+    if callable(reset_prompt):
+        reset_prompt()
+
+
 @register("/mode")
 async def cmd_mode(ctx: CommandContext) -> None:
-    set_output_mode(debug_mode=not _runtime_state.debug_mode)
-    if _runtime_state.user_mode:
-        _print(c(GREEN, "  ✓ User-friendly mode enabled (tool details hidden)"))
-    else:
+    """Show or switch the mode profile; debug/user switch output verbosity.
+
+    ``/mode`` shows the active profile, ``/mode list`` lists presets,
+    ``/mode <name>`` switches and persists, and the historical output
+    toggle remains available as ``/mode debug``, ``/mode user``, or
+    ``/mode toggle``.
+    """
+    from config.modes import (
+        ModeConfigError,
+        current_mode_profile,
+        current_mode_source,
+        load_mode_profiles,
+        switch_mode,
+    )
+
+    arg = (ctx.arg or "").strip().lower()
+    if arg in ("debug", "dev"):
+        set_output_mode(debug_mode=True)
         _print(c(CYAN, "  ✓ Debug mode enabled (tool calls and diagnostics visible)"))
+        return
+    if arg in ("user", "friendly"):
+        set_output_mode(debug_mode=False)
+        _print(c(GREEN, "  ✓ User-friendly mode enabled (tool details hidden)"))
+        return
+    if arg == "toggle":
+        set_output_mode(debug_mode=not _runtime_state.debug_mode)
+        if _runtime_state.user_mode:
+            _print(c(GREEN, "  ✓ User-friendly mode enabled (tool details hidden)"))
+        else:
+            _print(c(CYAN, "  ✓ Debug mode enabled (tool calls and diagnostics visible)"))
+        return
+
+    try:
+        if not arg:
+            _print_mode_summary(
+                current_mode_profile(), source=current_mode_source()
+            )
+            _print(c(GRAY, "  usage: /mode <name> | /mode list | /mode debug|user"))
+            return
+        if arg == "list":
+            current = current_mode_profile().name
+            for profile in load_mode_profiles().values():
+                marker = "*" if profile.name == current else " "
+                _print(c(
+                    CYAN,
+                    f"  {marker} {profile.name}: {profile.description} "
+                    f"(permission default: {profile.permission_mode}, "
+                    f"layout: {profile.workspace_layout})",
+                ))
+            return
+        profile = switch_mode(arg)
+    except ModeConfigError as exc:
+        _print(c(RED, f"  ✗ {exc}"))
+        _print(c(GRAY, "  usage: /mode <name> | /mode list | /mode debug|user"))
+        return
+
+    _apply_mode_profile(ctx, profile)
+    _print(c(GREEN, f"  ✓ Mode switched to {profile.name} (persisted)"))
+    _print_mode_summary(profile)
 
 
 # ── /queue ───────────────────────────────────────────────────

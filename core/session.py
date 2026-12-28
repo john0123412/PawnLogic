@@ -776,7 +776,10 @@ class AgentSession:
         )
         self._events = SessionEventEmitter(self.runtime_context, self.session_id)
         self._sync_runtime_context()
-        self.current_phase = "RECON"   # initial MoE phase
+        # Initial MoE phase follows the active mode profile's preference.
+        from config.modes import initial_phase
+
+        self.current_phase = initial_phase(AGENT_PHASES)
         init_db()
         # P1: time-aware scheduling state. Must exist before _reset_system_prompt.
         self._turn_start_time        = 0.0
@@ -836,6 +839,7 @@ class AgentSession:
         # prompt caches key on the stable prefix).
         self._prompt_phase: str | None = None
         self._prompt_urgent: bool | None = None
+        self._prompt_mode: str | None = None
         # Call last because it depends on all attributes above.
         self._reset_system_prompt()
 
@@ -1082,6 +1086,9 @@ class AgentSession:
 
         self._prompt_phase = str(self.current_phase)
         self._prompt_urgent = bool(self._urgent_mode)
+        from config.modes import current_mode_name_or_none
+
+        self._prompt_mode = current_mode_name_or_none()
         self._prompt_plan_protocol = plan_protocol
 
         if self.messages and self.messages[0]["role"] == "system":
@@ -1630,9 +1637,13 @@ class AgentSession:
         # system prompt invalidates the provider prompt cache from position
         # zero on every request. getattr defaults cover sessions restored
         # from snapshots that predate prompt-rebuild tracking.
+        from config.modes import current_mode_name_or_none
+
+        _active_mode = current_mode_name_or_none()
         if (
             getattr(self, "_prompt_phase", None) != str(self.current_phase)
             or getattr(self, "_prompt_urgent", None) != bool(self._urgent_mode)
+            or getattr(self, "_prompt_mode", None) != _active_mode
             or plan_prompt_is_stale(self)
         ):
             self._reset_system_prompt()

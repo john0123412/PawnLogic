@@ -158,8 +158,9 @@ The repository has one CLI runtime implementation.
   concise user-facing print messages for issues the user must act on.
 - `pawn --debug` is the only startup flag for detailed terminal diagnostics.
   Do not reintroduce `--quiet`; use debug mode and runtime state flags instead.
-- `/mode` remains the interactive switch between user-friendly output and debug
-  output.
+- `/mode` shows and switches the mode profile (`/mode ctf|pentest|list`);
+  the interactive switch between user-friendly output and debug output is
+  `/mode debug` / `/mode user` (bare `/mode` no longer toggles output).
 
 ## Documentation Synchronization Policy
 
@@ -600,6 +601,40 @@ Rules:
   directory (`session.workspace_dir`) as the challenge directory.
 - The solving agent puts evidence in `evidence/`, scripts in `scripts/`, and
   progress notes in `memory.md`.
+
+## Mode Profiles
+
+`config/modes.py` is the single source of truth for mode presets. A mode
+profile bundles the visible skill packs, the default shell permission
+mode, a system-prompt overlay, the workspace layout convention, network
+authorization guidance, preferred agent phases, and optional preferred
+model aliases (applied only when the user configured that alias).
+
+- Built-in presets: `ctf` (default; CTF packs, permission `ctf`, challenge
+  layout) and `pentest` (restored penetration-testing packs, permission
+  `strict`, engagement layout: `scope.md`, `targets.md`, `evidence/`,
+  `notes.md`, `report/`). Shared packs (`case-review`, `diagram-generator`,
+  `docs-generator`, `field-journal`, `demo_stack_overflow`) are visible in
+  both modes; user-installed packs unknown to every preset stay visible in
+  all modes.
+- Resolution order: `--mode` > `PAWNLOGIC_MODE` > persisted
+  `~/.pawnlogic/mode.json` > `ctf`. Unknown names are an error listing the
+  available modes, never a silent fallback. Only `/mode <name>` persists;
+  `--mode` and the env var are per-run overrides.
+- Users may override a built-in preset or add one with
+  `~/.pawnlogic/modes/<name>.json`. Fields map onto `ModeProfile`; unknown
+  fields and invalid values are explicit errors. A preset default
+  permission of `auto` is rejected.
+- Switching modes resets permission to the preset default (an `auto`
+  permission never carries across), sets the session phase to the preset's
+  first preferred phase, and rebuilds the system prompt with the new
+  overlay. The active mode is process state kept out of the session
+  dynamic-config snapshot: loading a saved session never switches mode.
+- Skill retrieval (`SkillScanner.match`, hence prompt injection and the
+  `search_skills` tool) is mode-scoped; user-disabled packs stay disabled
+  even when the mode allows them. The CTF challenge-layout write redirect
+  in `tools/file_ops.py` applies only when the active layout is
+  `challenge`.
 
 ## Architecture Notes
 
@@ -1690,6 +1725,14 @@ name at the end is the gate that fails if the invariant is broken.
   with `/permission`. `core/persistence.py` strips it on save and on load.
   `tests/test_blocker_regressions.py::test_permission_mode_auto_is_not_saved_or_restored`
   is the gate.
+- **A mode switch never carries `auto` permission, and a session load never
+  switches mode.** Mode profiles (`config/modes.py`) reset permission to
+  the preset default on every `/mode <name>` switch and reject `auto` as a
+  preset default; the active mode is process state outside the session
+  dynamic-config snapshot, so restoring a snapshot cannot silently change
+  it. Putting the mode back into dynamic config, or applying the preset
+  permission only when it is stricter, re-opens the hole.
+  `tests/test_mode_profiles.py` pins both.
 - **Security Tools must not bypass the shared Tool Registry, Operation Policy,
   or Network Policy.** A tool wanting a policy decision calls the pure
   `classify_host_process()` / `classify_shell_command()`, as
