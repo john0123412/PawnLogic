@@ -631,11 +631,12 @@ def test_first_run_gate_treats_custom_provider_keys_uniformly(tmp_path):
 
 def test_first_run_wizard_sets_selected_model_and_secures_env(tmp_path):
     env = _clean_runtime_env(tmp_path)
+    # 1=OpenAI Chat Completions, provider=myapi, base_url, model_id, alias, api_key, then /exit
     result = subprocess.run(
         [sys.executable, str(ROOT / "main.py")],
         cwd=ROOT,
         env=env,
-        input="2\nsk-test-openai\n/exit\n",
+        input="1\nmyapi\nhttps://api.example.com/v1\ncustom-model\nmy-alias\nsk-test-custom\n/exit\n",
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -644,10 +645,10 @@ def test_first_run_wizard_sets_selected_model_and_secures_env(tmp_path):
     )
 
     assert result.returncode == 0
-    assert "model=gpt-5.4-mini" in result.stdout
+    assert "model=my-alias" in result.stdout
 
     env_path = Path(env["PAWNLOGIC_HOME"]) / ".env"
-    assert env_path.read_text(encoding="utf-8").strip().endswith("OPENAI_API_KEY=sk-test-openai")
+    assert env_path.read_text(encoding="utf-8").strip().endswith("MYAPI_API_KEY=sk-test-custom")
     assert stat.S_IMODE(env_path.stat().st_mode) == 0o600
 
 
@@ -742,28 +743,18 @@ def test_idle_ctrl_c_notice_uses_plain_text():
     assert "\\x1b[" not in idle_branch
 
 
-def test_latest_documented_model_aliases_are_registered():
-    from config.providers import MODELS
+def test_no_preset_providers_and_three_supported_formats():
+    from config.providers import MODELS, PROVIDERS
+    from core.provider_formats import VALID_API_FORMATS
 
-    for alias in [
-        "gpt-6-astra",
-        "gpt-6.1-sol",
-        "gpt-6-luna",
-        "gpt-5.5",
-        "gpt-5.4",
-        "gpt-5.4-mini",
-        "gpt-5.4-nano",
-        "claude-fable",
-        "claude-opus",
-        "claude-sonnet",
-        "claude-haiku",
-        "ds-v4-flash",
-        "ds-v4-pro",
-    ]:
-        assert alias in MODELS
+    assert PROVIDERS == {}
+    assert MODELS == {}
+    assert VALID_API_FORMATS == {"openai", "anthropic", "responses"}
 
     for doc in ["README.md", "README_zh-CN.md"]:
-        assert "claude-opus-4-8" not in (ROOT / doc).read_text(encoding="utf-8")
+        text = (ROOT / doc).read_text(encoding="utf-8")
+        assert "claude-opus-4-8" not in text
+        assert "ds-v4-flash" not in text
 
 
 def test_pwn_debug_disables_user_gdbinit_by_default(tmp_path, monkeypatch):

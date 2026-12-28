@@ -104,7 +104,7 @@ DOCKER_SCHEMAS = [
                 "Actions:\n"
                 "  create    - create and start a persistent container\n"
                 "  exec      - run a command inside a running container\n"
-                "  destroy   - stop and destroy a container\n"
+                "  logs      - show recent logs from a persistent container\n  destroy   - stop and destroy a container\n"
                 "  list      - list active persistent containers\n"
                 "  preflight - read-only report of running PawnLogic-labelled containers with network access; enabling an operator scope does not quarantine them\n"
                 "Use for multi-step Pwn debugging and exploit verification."
@@ -114,7 +114,7 @@ DOCKER_SCHEMAS = [
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["create", "exec", "destroy", "list", "preflight"],
+                        "enum": ["create", "exec", "logs", "destroy", "list", "preflight"],
                         "description": "Operation type. preflight is read-only.",
                     },
                     "name": {

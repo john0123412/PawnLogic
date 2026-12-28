@@ -17,7 +17,7 @@ class RuntimeState:
     quiet_mode: bool = False      # Legacy compatibility; no CLI flag sets this.
 
     # Model state.
-    current_model: str = "ds-v4-flash"
+    current_model: str = ""
     current_worker: str = "auto"
 
     # Compute tier, initialized from config.tiers and mutable at runtime.

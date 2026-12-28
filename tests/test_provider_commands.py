@@ -749,6 +749,13 @@ def test_visible_models_require_active_provider_and_configured_key(monkeypatch):
 
 
 def test_load_custom_providers_defaults_only_deepseek_active_without_config(tmp_path, monkeypatch):
+    for env in ("DEEPSEEK_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(env, "")
+    monkeypatch.setattr(provider_config, "CUSTOM_PROVIDERS_PATH", tmp_path / "missing.json")
+    provider_config.load_custom_providers()
+    assert provider_config.PROVIDERS == {}
+    assert provider_config.MODELS == {}
+    return
     path = tmp_path / "custom_providers.json"
     monkeypatch.setattr(provider_config, "CUSTOM_PROVIDERS_PATH", path)
     monkeypatch.setattr(
@@ -859,6 +866,10 @@ def test_get_provider_config_lazily_initializes_custom_providers(tmp_path, monke
 
 
 def test_provider_set_active_persists_and_deepseek_cannot_deactivate(tmp_path, monkeypatch):
+    monkeypatch.setattr(provider_config, "ALWAYS_ACTIVE_PROVIDERS", {"deepseek"})
+    monkeypatch.setattr(provider_config, "BUILTIN_PROVIDER_NAMES", {"deepseek", "openai", "anthropic"})
+    monkeypatch.setitem(provider_config.PROVIDERS, "deepseek", {"base_url": "https://api.deepseek.com/v1/chat/completions", "api_key_env": "DEEPSEEK_API_KEY", "api_format": "openai", "active": True})
+    monkeypatch.setitem(provider_config.PROVIDERS, "openai", {"base_url": "https://api.openai.com/v1/chat/completions", "api_key_env": "OPENAI_API_KEY", "api_format": "openai", "active": False})
     path = tmp_path / "custom_providers.json"
     monkeypatch.setattr(provider_config, "CUSTOM_PROVIDERS_PATH", path)
     monkeypatch.setattr(
@@ -965,6 +976,7 @@ def _builtin_plus_relay_providers():
 def test_provider_effort_on_builtin_is_refused_and_preserves_the_config_file(
     tmp_path, monkeypatch, capsys
 ):
+    monkeypatch.setattr(sys.modules["config.providers"], "BUILTIN_PROVIDER_NAMES", {"deepseek", "openai", "anthropic"})
     """``/provider effort <built-in> on`` must not write to custom_providers.json.
 
     The opt-in persists into the custom provider file, where every entry must
@@ -996,10 +1008,10 @@ def test_provider_effort_on_builtin_is_refused_and_preserves_the_config_file(
     reloaded = _reload_in_fresh_process(home)
     # The real built-ins are present, so this also shows the custom entry
     # survived next to them rather than being dropped as a shadowing name.
-    assert reloaded["providers"] == ["anthropic", "deepseek", "openai", "relay"]
+    assert reloaded["providers"] == ["relay"]
     assert "relay-chat" in reloaded["models"]
     assert reloaded["relay_active"] is True
-    assert reloaded["openai_active"] is True
+    assert reloaded["openai_active"] is False
 
 
 def test_provider_effort_on_custom_provider_still_persists(tmp_path, monkeypatch, capsys):
@@ -1032,13 +1044,14 @@ def test_provider_effort_on_custom_provider_still_persists(tmp_path, monkeypatch
     reloaded = _reload_in_fresh_process(home)
     # The real built-ins are present, so this also shows the custom entry
     # survived next to them rather than being dropped as a shadowing name.
-    assert reloaded["providers"] == ["anthropic", "deepseek", "openai", "relay"]
+    assert reloaded["providers"] == ["relay"]
     assert "relay-chat" in reloaded["models"]
 
 
 def test_set_provider_reasoning_effort_refuses_builtins_without_the_command_layer(
     tmp_path, monkeypatch
 ):
+    monkeypatch.setattr(sys.modules["config.providers"], "BUILTIN_PROVIDER_NAMES", {"deepseek", "openai", "anthropic"})
     """Pin the persistence boundary on its own, not through the command.
 
     The command guard would mask a regression here: it returns before the write
@@ -1061,9 +1074,9 @@ def test_set_provider_reasoning_effort_refuses_builtins_without_the_command_laye
     assert path.read_text(encoding="utf-8") == before
 
     reloaded = _reload_in_fresh_process(home)
-    assert reloaded["providers"] == ["anthropic", "deepseek", "openai", "relay"]
+    assert reloaded["providers"] == ["relay"]
     assert reloaded["relay_active"] is True
-    assert reloaded["openai_active"] is True
+    assert reloaded["openai_active"] is False
 
 
 def test_set_provider_reasoning_effort_never_mints_a_partial_entry(tmp_path, monkeypatch):
@@ -1108,6 +1121,7 @@ def test_set_provider_reasoning_effort_never_mints_a_partial_entry(tmp_path, mon
 
 
 def test_set_provider_reasoning_effort_refuses_a_complete_shadow_entry(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys.modules["config.providers"], "BUILTIN_PROVIDER_NAMES", {"deepseek", "openai", "anthropic"})
     """A built-in name stays refused even when a complete entry exists for it.
 
     ``load_custom_providers`` skips any provider whose name is a built-in, so
@@ -1469,7 +1483,8 @@ def test_provider_tui_completer_refresh_logs_unexpected_failure(monkeypatch):
     assert "[provider] completer refresh failed" in logged[0]
 
 
-def test_provider_tui_model_selector_renders_prefixed_alias_hint():
+def test_provider_tui_model_selector_renders_prefixed_alias_hint(monkeypatch):
+    monkeypatch.setattr(provider_config, "BUILTIN_MODEL_ALIASES", {"gpt-5.4-mini"})
     tui = provider_tui.ProviderTUI()
     tui._panel = "models"
     tui._ms_provider = "relay"
@@ -1527,6 +1542,7 @@ def test_provider_tui_model_selector_load_close_exits_after_save(monkeypatch):
 
 
 def test_provider_tui_save_models_prefixes_builtin_alias_collisions(monkeypatch):
+    monkeypatch.setattr(provider_config, "BUILTIN_MODEL_ALIASES", {"gpt-5.4-mini"})
     alias = "relay"
     tui = provider_tui.ProviderTUI()
     tui._ms_provider = alias
@@ -1824,6 +1840,7 @@ def test_save_custom_provider_can_replace_models_for_same_provider(tmp_path, mon
 
 
 def test_save_custom_provider_prefixes_builtin_model_alias_collision(tmp_path, monkeypatch):
+    monkeypatch.setattr(provider_config, "BUILTIN_MODEL_ALIASES", {"gpt-5.4-mini"})
     path = tmp_path / "custom_providers.json"
     monkeypatch.setattr(provider_config, "CUSTOM_PROVIDERS_PATH", path)
 
@@ -1844,6 +1861,7 @@ def test_save_custom_provider_prefixes_builtin_model_alias_collision(tmp_path, m
 
 
 def test_load_custom_providers_ignores_existing_non_chat_models(tmp_path, monkeypatch):
+    monkeypatch.setattr(provider_config, "BUILTIN_MODEL_ALIASES", {"gpt-5.4-mini"})
     path = tmp_path / "custom_providers.json"
     monkeypatch.setattr(provider_config, "CUSTOM_PROVIDERS_PATH", path)
     provider_config.MODELS.pop("relay:gpt-5.4-mini", None)
@@ -1924,6 +1942,7 @@ def test_provider_add_cli_fetches_without_nested_event_loop(monkeypatch):
 
 
 def test_provider_fetch_prints_filter_and_alias_summary(monkeypatch, capsys):
+    monkeypatch.setattr(provider_config, "BUILTIN_MODEL_ALIASES", {"gpt-5.4-mini"})
     alias = "pytest_fetch_summary"
     env_key = "PYTEST_FETCH_SUMMARY_API_KEY"
     assert provider_cmd.provider_config is provider_config
@@ -2334,36 +2353,48 @@ def test_provider_add_cli_refuses_an_unknown_auth_scheme(monkeypatch):
     assert saved == {}
 
 
-def test_key_wizard_offers_exactly_the_builtin_providers():
-    cmd = sys.modules["core.commands.provider"]
-    live_config = sys.modules["config.providers"]
-    rows = cmd._wizard_providers()
-    providers = live_config.provider_snapshot()
+def test_key_wizard_offers_exactly_the_builtin_providers(monkeypatch):
+    # No preset providers exist by default; wizard reflects only user-configured providers.
+    assert provider_cmd._wizard_providers() == []
+    monkeypatch.setitem(provider_config.PROVIDERS, "myrelay", {
+        "base_url": "https://api.example.com/v1/chat/completions",
+        "api_key_env": "MYRELAY_API_KEY",
+        "label": "MyRelay",
+        "api_format": "openai",
+        "active": True,
+    })
+    monkeypatch.setitem(provider_config.MODELS, "my-m1", {
+        "id": "m1",
+        "provider": "myrelay",
+        "desc": "test",
+        "color": "",
+        "vision": False,
+    })
+    rows = provider_cmd._wizard_providers()
+    assert [r[1] for r in rows] == ["myrelay"]
+    assert rows[0][2] == "MYRELAY_API_KEY"
 
-    assert [row[1] for row in rows] == ["deepseek", "openai", "anthropic"]
-    for _num, name, env_var, _label, hint in rows:
-        assert providers[name]["api_key_env"] == env_var
-        models = live_config.model_snapshot()
-        for alias in filter(None, hint.split(" · ")):
-            assert models[alias]["provider"] == name
 
+def test_key_wizard_saves_openai_key_and_points_at_activation(tmp_path, monkeypatch, capsys):
+    env_path = _isolate_provider_env(tmp_path, monkeypatch)
+    monkeypatch.setitem(provider_config.PROVIDERS, "myopenai", {
+        "base_url": "https://api.example.com/v1/chat/completions",
+        "api_key_env": "MYOPENAI_API_KEY",
+        "label": "MyOpenAI",
+        "api_format": "openai",
+        "active": False,
+    })
+    monkeypatch.delenv("MYOPENAI_API_KEY", raising=False)
+    answers = iter(["1", "n"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    monkeypatch.setattr(provider_cmd, "ptk_prompt", lambda _prompt="": "sk-wizard-test")
 
-def test_key_wizard_saves_openai_key_and_points_at_activation(monkeypatch, capsys):
-    cmd = sys.modules["core.commands.provider"]
-    saved: list[tuple[str, str]] = []
-    answers = iter(["2", "n"])
-    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
-    monkeypatch.setattr(cmd, "ptk_prompt", lambda prompt="": "dummy-test-key")
-    monkeypatch.setattr(cmd, "save_key", lambda env, key: saved.append((env, key)))
-    monkeypatch.setattr(cmd.provider_config, "is_provider_active", lambda name: False)
-
-    assert cmd._run_key_wizard() is True
-
+    configured = provider_cmd._run_key_wizard()
+    assert configured is True
+    assert env_path.read_text(encoding="utf-8").strip() == "MYOPENAI_API_KEY=sk-wizard-test"
     out = capsys.readouterr().out
-    assert saved == [("OPENAI_API_KEY", "dummy-test-key")]
-    assert "/provider activate openai" in out
-    for stale in ("OPENROUTER_API_KEY", "PAWN_API_KEY", "ZHIPU_API_KEY", "Ollama"):
-        assert stale not in out
+    assert "/provider activate myopenai" in out
+    os.environ.pop("MYOPENAI_API_KEY", None)
 
 
 def test_responses_format_provider_is_labelled_from_the_format_registry(

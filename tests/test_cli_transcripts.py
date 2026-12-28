@@ -37,7 +37,7 @@ def test_transcript_runner_covers_core_cli_commands(tmp_path):
     assert "Debug mode enabled" in transcript
     assert "User-friendly mode enabled" in transcript
     assert "Providers:" in transcript
-    assert "deepseek" in transcript
+    assert "custom_providers.json" in transcript
     assert "No models with configured API keys are available" in transcript
 
 

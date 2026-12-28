@@ -16,11 +16,7 @@ if TYPE_CHECKING:
     from core.delegation import AgentTask, DelegationModelPolicy
 
 
-_LEGACY_WORKER_CANDIDATES = (
-    "ds-v4-flash",
-    "claude-haiku",
-    "gpt-4.1",
-)
+_LEGACY_WORKER_CANDIDATES: tuple[str, ...] = ()
 _SUPPORTED_REQUIREMENTS = {
     "auto",
     "fast",

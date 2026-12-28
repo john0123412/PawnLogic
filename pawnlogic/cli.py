@@ -86,7 +86,7 @@ try:
     # Provider/key helpers used by main()'s startup wizard. Their canonical
     # definitions live in core/commands/provider.py (loaded eagerly by
     # core.commands.__init__).
-    from core.commands.provider import _run_key_wizard, _visible_models
+    from core.commands.provider import _visible_models
 except ImportError as _startup_import_error:
     _fatal_startup_import_error(_startup_import_error)
 
@@ -174,36 +174,23 @@ except ImportError:
 
 ENV_TEMPLATE = """# PawnLogic .env template.
 #
-# Copy this file to ~/.pawnlogic/.env or run `pawn` and use the first-run
-# wizard. This file stores secrets only. MCP server declarations belong in
+# No preset providers are bundled. Copy this file to ~/.pawnlogic/.env only if
+# you want to fill it yourself, or run `pawn` and use the first-run wizard,
+# or add a provider later with `/provider add`.
+# This file stores secrets only. MCP server declarations belong in
 # mcp_configs.json.
 #
 # Security: never commit .env files.
-
-# Recommended default provider.
-# DeepSeek key URL: https://platform.deepseek.com
-DEEPSEEK_API_KEY=
-
-# Optional built-in providers. Activate with /provider activate <name>.
-ANTHROPIC_API_KEY=
-OPENAI_API_KEY=
-
-# Custom provider keys are read only after `/provider add` registers a
-# provider whose API key variable has this name; built-ins never read them.
-QWEN_API_KEY=
-ZHIPU_API_KEY=
-SILICON_API_KEY=
-MOONSHOT_API_KEY=
-GROQ_API_KEY=
-XIAOMI_API_KEY=
-
-# MCP tool keys. Only required when the matching MCP server is enabled.
-TAVILY_API_KEY=
-BROWSERBASE_API_KEY=
-BROWSERBASE_PROJECT_ID=
-
-# Local endpoints (Ollama, vLLM, ...): add them with /provider add.
-
+#
+# Supported API formats (you fill in the endpoint, model, and key):
+#   - openai     (OpenAI Chat Completions: /chat/completions)
+#   - anthropic  (Anthropic Messages: /messages)
+#   - responses  (OpenAI Responses: /responses)
+#
+# The key variable name is the one you choose when adding the provider.
+# Example:
+# MYAPI_API_KEY=
+#
 # Optional runtime settings.
 # PAWNLOGIC_LOG_LEVEL=INFO
 """
@@ -370,7 +357,7 @@ HELP_TEXT = f"""
 {c(BOLD, "Projects & History")}
   {c(YELLOW, "/init_project [desc]")} Create .pawn_state.md
   {c(YELLOW, "/state")}               Show .pawn_state.md
-  {c(YELLOW, "/ctf init <name>")}       Start CTF workspace metadata
+  {c(YELLOW, "/ctf init [name]")}       Create a CTF challenge directory (name optional)
   {c(YELLOW, "/ctf status")}           Show CTF workspace metadata
   {c(YELLOW, "/ctf solved [flag]")}    Mark a confirmed flag as solved
   {c(YELLOW, "/ctf writeup")}          Export CTF writeup draft
@@ -647,99 +634,76 @@ def _has_any_api_key() -> bool:
 def first_run_wizard() -> str | None:
     """
     First-run configuration wizard.
-    Triggered when no usable API key exists. It guides provider selection and
-    returns the model alias to enable for this run.
+    No preset providers are bundled; guides the user to configure their own
+    endpoint using one of the three supported API formats:
+      1. OpenAI Chat Completions (/chat/completions)
+      2. Anthropic Messages (/messages)
+      3. OpenAI Responses (/responses)
     """
     print("\n" + "═" * 56)
-    print("  Welcome to PawnLogic. No API configuration was detected.")
-    print("  First run requires one AI endpoint. This usually takes about a minute.")
+    print("  Welcome to PawnLogic. No API provider is configured yet.")
+    print("  Configure your own endpoint using one of the 3 mainstream formats.")
     print("═" * 56 + "\n")
 
-    choices = {
-        "1": {
-            "label": "DeepSeek",
-            "api_format": "openai",
-            "env_key": "DEEPSEEK_API_KEY",
-            "default_alias": "ds-v4-flash",
-            "default_model": "deepseek-flash",
-            "default_url": "https://api.deepseek.com/v1/chat/completions",
-            "custom": False,
-        },
-        "2": {
-            "label": "OpenAI",
-            "api_format": "openai",
-            "env_key": "OPENAI_API_KEY",
-            "default_alias": "gpt-5.4-mini",
-            "default_model": "gpt-5.4-mini",
-            "default_url": "https://api.openai.com/v1/chat/completions",
-            "custom": False,
-        },
-        "3": {
-            "label": "Anthropic",
-            "api_format": "anthropic",
-            "env_key": "ANTHROPIC_API_KEY",
-            "default_alias": "claude-sonnet",
-            "default_model": "claude-sonnet-5-5",
-            "default_url": "https://api.anthropic.com/v1/messages",
-            "custom": False,
-        },
-        "4": {
-            "label": "Custom OpenAI-compatible service",
-            "api_format": "openai",
-            "env_key": "",
-            "default_alias": "",
-            "default_model": "",
-            "default_url": "https://api.example.com/v1/chat/completions",
-            "custom": True,
-        },
+    formats = {
+        "1": ("openai", "OpenAI Chat Completions (/chat/completions)"),
+        "2": ("anthropic", "Anthropic Messages (/messages)"),
+        "3": ("responses", "OpenAI Responses (/responses)"),
     }
 
-    print("Step 1: Choose a provider")
-    print("  1. DeepSeek (default, low cost)")
-    print("  2. OpenAI")
-    print("  3. Anthropic Claude")
-    print("  4. Custom OpenAI-compatible service\n")
+    print("Step 1: Choose API format")
+    print("  1. OpenAI Chat Completions (/chat/completions)")
+    print("  2. Anthropic Messages (/messages)")
+    print("  3. OpenAI Responses (/responses)")
+    print("  0. Skip for now (configure later with /provider add)\n")
 
     while True:
-        selection = input("Enter 1-4 (default 1): ").strip() or "1"
-        if selection in choices:
+        selection = input("Enter 1-3, or 0 to skip (default 1): ").strip().lower() or "1"
+        if selection in ("0", "q", "quit", "skip"):
+            print("  Skipped first-run setup. Use /provider add at any time.\n")
+            return None
+        if selection in formats:
             break
-        print("  Enter 1, 2, 3, or 4.")
+        print("  Enter 1, 2, 3, or 0 to skip.")
 
-    choice = choices[selection]
-    api_format = choice["api_format"]
+    api_format, format_label = formats[selection]
+    print(f"\nStep 2: Enter endpoint details ({format_label})")
 
-    print(f"\nStep 2: Enter endpoint details ({choice['label']})")
-    base_url = choice["default_url"]
-    if choice["custom"]:
-        base_url = input(f"  API Base URL\n  Press Enter to use default: {base_url}\n  > ").strip() or base_url
+    provider_name = ""
+    while not provider_name:
+        raw_name = input("  Provider name (e.g. myapi): ").strip()
+        if raw_name.lower() in ("q", "quit"):
+            return None
+        provider_name = raw_name.lower().replace(" ", "-")
+        if not provider_name:
+            print("  Provider name cannot be empty.")
+
+    base_url = ""
+    while not base_url:
+        base_url = input("  API Base URL (e.g. https://api.example.com/v1): ").strip()
+        if base_url.lower() in ("q", "quit"):
+            return None
+        if not base_url:
+            print("  Base URL cannot be empty.")
+
+    model_id = ""
+    while not model_id:
+        model_id = input("  Model ID (the model name from your endpoint): ").strip()
+        if model_id.lower() in ("q", "quit"):
+            return None
+        if not model_id:
+            print("  Model ID cannot be empty.")
+
+    alias = input(f"  Model alias (press Enter to use '{model_id}'): ").strip() or model_id
 
     api_key = ""
     while not api_key:
-        api_key = input("\n  API Key (required): ").strip()
+        api_key = input("  API Key (required): ").strip()
         if not api_key:
             print("  API key cannot be empty.")
 
-    if choice["custom"]:
-        default_model = choice["default_model"] or "my-model"
-        model_id = input(
-            f"\n  Model ID (press Enter to use default: {default_model}):\n  > "
-        ).strip() or default_model
+    env_key = f"{provider_name.upper().replace('-', '_').replace(' ', '_')}_API_KEY"
 
-        alias = ""
-        while not alias:
-            alias = input(
-                "\n  Give this model an alias, e.g. my-claude or my-deepseek:\n  > "
-            ).strip()
-            if not alias:
-                print("  Alias cannot be empty.")
-        env_key = f"{alias.upper().replace('-', '_').replace(' ', '_')}_API_KEY"
-    else:
-        alias = choice["default_alias"]
-        model_id = choice["default_model"]
-        env_key = choice["env_key"]
-
-    # Append to .env without overwriting existing content.
     env_path = _ENV_PATH
     _PAWNLOGIC_DIR.mkdir(parents=True, exist_ok=True)
     try:
@@ -750,31 +714,30 @@ def first_run_wizard() -> str | None:
         f.write(f"\n# Generated by the PawnLogic first-run wizard\n{env_key}={api_key}\n")
     os.chmod(env_path, 0o600)
 
-    if choice["custom"]:
-        # Store structural config in custom_providers.json without the key.
-        from core.provider_runtime import save_provider_with_rollback
-        ok, save_err = save_provider_with_rollback(
-            name=alias,
-            prov_cfg={
-                "base_url": base_url,
-                "api_key_env": env_key,
-                "label": alias,
-                "api_format": api_format,
-            },
-            models_cfg={
-                alias: {
-                    "id": model_id,
-                    "provider": alias,
-                    "desc": f"User configured ({api_format})",
-                    "color": "\033[37m",
-                    "vision": False,
-                }
-            },
-        )
-        if not ok:
-            print(f"\n✗ Failed to save provider config: {save_err}")
+    from core.provider_runtime import save_provider_with_rollback
+    ok, save_err = save_provider_with_rollback(
+        name=provider_name,
+        prov_cfg={
+            "base_url": base_url,
+            "api_key_env": env_key,
+            "label": provider_name,
+            "api_format": api_format,
+            "active": True,
+        },
+        models_cfg={
+            alias: {
+                "id": model_id,
+                "provider": provider_name,
+                "desc": f"User configured ({api_format})",
+                "color": "\033[37m",
+                "vision": False,
+            }
+        },
+    )
+    if not ok:
+        print(f"\n✗ Failed to save provider config: {save_err}")
+        return None
 
-    # Reload .env so the current process can use the key immediately.
     try:
         from dotenv import load_dotenv
         load_dotenv(env_path, override=True)
@@ -782,7 +745,8 @@ def first_run_wizard() -> str | None:
         os.environ[env_key] = api_key
 
     print("\n✓ Configuration complete.")
-    print(f"  Model alias: {alias}")
+    print(f"  Provider    : {provider_name} [{api_format}]")
+    print(f"  Model alias : {alias}")
     print(f"  Automatically switched to /model {alias}\n")
     print("═" * 56 + "\n")
     return alias
@@ -865,7 +829,7 @@ async def _main_impl():
         "--model", "-m",
         metavar="ALIAS",
         default=None,
-        help="Start with a specific model alias (e.g. --model ds-v4-flash).",
+        help="Start with a specific configured model alias (e.g. --model my-model).",
     )
     parser.add_argument(
         "--eval", "-e",
@@ -898,16 +862,20 @@ async def _main_impl():
     # CI, and Kubernetes commonly inject keys through process env only.
     _first_run_required = not _is_test_mode and not _has_any_api_key()
 
-    if args.json and _first_run_required:
-        sink.print_json({
-            "type": "error",
-            "stage": "startup",
-            "detail": (
-                "First run requires API setup. Run `pawn` once to complete the "
-                "wizard, or set the corresponding API key environment variable "
-                "before using --json."
-            ),
-        })
+    if _first_run_required and (args.json or args.eval or args.command == "serve"):
+        detail = (
+            "No API provider is configured. Run `pawn` interactively to add a "
+            "provider (OpenAI Chat Completions, Anthropic Messages, or OpenAI "
+            "Responses), or configure ~/.pawnlogic/custom_providers.json and ~/.pawnlogic/.env."
+        )
+        if args.json:
+            sink.print_json({
+                "type": "error",
+                "stage": "startup",
+                "detail": detail,
+            })
+        else:
+            print(c(RED, f"  ✗ {detail}"))
         sys.exit(2)
 
     try:
@@ -969,7 +937,7 @@ async def _main_impl():
     from config.providers import init_providers
     init_providers(force=True)
 
-    # First-run wizard.
+    # First-run wizard (interactive TTY only; never run a second duplicate wizard).
     first_run_model_alias = None
     if _first_run_required:
         from core.state import state as _st
@@ -977,24 +945,9 @@ async def _main_impl():
         try:
             first_run_model_alias = first_run_wizard()
         except (EOFError, KeyboardInterrupt):
-            print(c(YELLOW, "\n  First-run setup cancelled. Use /setkey after startup to configure keys.\n"))
+            print(c(YELLOW, "\n  First-run setup cancelled. Use /provider add after startup to configure an endpoint.\n"))
         from config.providers import init_providers
         init_providers(force=True)
-
-    # Fall back to the key wizard if no key is configured.
-    any_key = any(
-        os.environ.get(p["api_key_env"], "")
-        not in ("", "YOUR_API_KEY_HERE")
-        for p in PROVIDERS.values()
-        if p.get("api_key_env")
-    )
-    if not _is_test_mode and not any_key and not first_run_model_alias:
-        configured = _run_key_wizard()
-        if not configured:
-            print(c(YELLOW,
-                "\n  No key is configured, so the agent cannot call APIs.\n"
-                "  You can use /setkey at any time or manually export KEY=sk-...\n"
-            ))
 
     # Prompt Toolkit owns a live composer on the main thread.  The readline
     # fallback and --eval deliberately keep the historical synchronous path,
@@ -1061,7 +1014,7 @@ async def _main_impl():
 
     key_ok, key_env = validate_api_key(session.model_alias)
     key_line = (c(GREEN,  f"  key   : {key_env} ✓")
-                if key_ok else c(RED, f"  key   : {key_env} not configured  <- configure with /setkey"))
+                if key_ok else c(RED, f"  key   : {key_env} not configured  <- configure with /provider add"))
 
     state_exists = (Path(session.cwd) / STATE_FILENAME).exists()
     state_line   = (c(GREEN, f"  state : {STATE_FILENAME} detected; goal injected ✓")
@@ -1115,7 +1068,8 @@ async def _main_impl():
 
     _cmd_meta = {
         "/mode":          "Toggle user-friendly/debug output",
-        "/model":         "Switch AI model (/model ds-v4-flash)",
+        "/model":         "Switch AI model (/model <alias>)",
+        "/permission":    "Show or set shell permission mode (strict|ctf|auto)",
         "/clear":         "Clear context while keeping pinned messages",
         "/context":       "Show context size and token estimate",
         "/pin":           "Pin recent messages (/pin msg 5 by index)",

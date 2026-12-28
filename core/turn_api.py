@@ -67,6 +67,7 @@ def consume_model_stream(
     before the provider retry sleep resumes.
     """
     result = TurnApiResult()
+    tool_id_to_slot: dict[str, int] = {}
     # One guard per text channel: a model may loop in either the answer or the
     # reasoning side-channel, and a repeat in one must not be counted against
     # the other.  Disabled wholesale by PAWNLOGIC_STREAM_LOOP_GUARD=0.
@@ -128,13 +129,32 @@ def consume_model_stream(
         for tool_delta in data.get("tool_calls") or []:
             if on_tool_delta:
                 on_tool_delta()
-            idx = tool_delta.get("index", 0)
+            raw_idx = tool_delta.get("index")
+            incoming_id = str(tool_delta.get("id") or "").strip()
+            if incoming_id and incoming_id in tool_id_to_slot:
+                idx = tool_id_to_slot[incoming_id]
+            else:
+                idx = 0 if raw_idx is None else int(raw_idx)
+                # OpenAI-compatible relays sometimes omit `index` or reuse 0
+                # for parallel tool calls that carry distinct `id` values.
+                if (
+                    idx in result.tool_calls
+                    and incoming_id
+                    and result.tool_calls[idx]["id"]
+                    and result.tool_calls[idx]["id"] != incoming_id
+                ):
+                    idx = max(result.tool_calls) + 1
             if idx not in result.tool_calls:
+                slot_id = ensure_tool_call_id(tool_delta, iteration, idx)
                 result.tool_calls[idx] = {
-                    "id": ensure_tool_call_id(tool_delta, iteration, idx),
+                    "id": slot_id,
                     "name": "",
                     "args": "",
                 }
+                if slot_id:
+                    tool_id_to_slot[slot_id] = idx
+            elif incoming_id and incoming_id not in tool_id_to_slot:
+                tool_id_to_slot[incoming_id] = idx
             fn = tool_delta.get("function", {})
             result.tool_calls[idx]["name"] = _merge_tool_name(
                 result.tool_calls[idx]["name"], fn.get("name") or ""

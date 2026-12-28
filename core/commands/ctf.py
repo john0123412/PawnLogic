@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
 import shlex
 
@@ -15,16 +16,24 @@ from core.ctf_workspace import (
     confirm_flag_candidate,
     export_ctf_writeup,
     format_ctf_status,
-    init_ctf_metadata,
+    init_challenge_workspace,
     load_ctf_metadata,
+    resolve_challenge_dir,
 )
 from utils.ansi import BOLD, CYAN, GRAY, GREEN, RED, YELLOW, c
 
 
-def _workspace_path(ctx: CommandContext, *, create: bool = False) -> Path:
+def _base_dir(ctx: CommandContext) -> Path:
+    """The user's working directory. session.workspace_dir is the internal
+    session scratch directory under ~/.pawnlogic and is not where challenge
+    folders live."""
     session = ctx.session
-    raw = getattr(session, "workspace_dir", "") or getattr(session, "cwd", "") or "."
-    path = Path(raw).expanduser()
+    raw = getattr(session, "cwd", "") or "."
+    return Path(raw).expanduser()
+
+
+def _workspace_path(ctx: CommandContext, *, create: bool = False) -> Path:
+    path = resolve_challenge_dir(ctx.session, _base_dir(ctx))
     if create:
         path.mkdir(parents=True, exist_ok=True)
     return path
@@ -33,7 +42,7 @@ def _workspace_path(ctx: CommandContext, *, create: bool = False) -> Path:
 def _usage() -> str:
     return "\n".join([
         "  Usage:",
-        "    /ctf init <challenge name>",
+        "    /ctf init [challenge name]",
         "    /ctf status",
         "    /ctf artifact <path-or-note>",
         "    /ctf remote <host:port-or-url>",
@@ -78,22 +87,21 @@ async def cmd_ctf(ctx: CommandContext) -> None:
 
     if sub == "init":
         challenge_name, values = _parse_kv_args(rest)
-        if not challenge_name and not values:
-            _print(c(RED, "  Usage: /ctf init <challenge name> [--category pwn] [--source url]"))
-            return
         try:
-            workspace = _workspace_path(ctx, create=True)
-            metadata = init_ctf_metadata(
-                workspace,
-                challenge_name=challenge_name,
+            workspace, metadata, reason = init_challenge_workspace(
+                _base_dir(ctx),
+                requested_name=challenge_name,
                 category=values.get("category", ""),
                 source=values.get("source", ""),
             )
         except (OSError, CTFMetadataReadError) as exc:
             _print(c(RED, f"  Unable to update CTF workspace: {exc}"))
             return
-        _print(c(GREEN, f"  ✓ CTF metadata initialized: {metadata.challenge_name or '(unnamed)'}"))
-        _print(c(GRAY, f"  Path: {workspace / 'ctf.json'}"))
+        with suppress(Exception):
+            ctx.session.ctf_challenge_dir = str(workspace.resolve())
+        _print(c(GREEN, f"  ✓ CTF challenge directory ready: {metadata.challenge_name or workspace.name}"))
+        _print(c(GRAY, f"  Directory: {workspace} ({reason})"))
+        _print(c(GRAY, "  Layout: README.md, memory.md, writeup.md, ctf.json, evidence/, scripts/"))
         return
 
     if sub == "status":

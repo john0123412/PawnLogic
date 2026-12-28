@@ -528,3 +528,35 @@ async def cmd_skills(ctx: CommandContext) -> None:
 # (MAGENTA is exported by utils.ansi alongside other colors used in this
 # module; importing them as a group keeps the import tidy.)
 _ = MAGENTA
+
+
+# ════════════════════════════════════════════════════════
+# /permission
+# ════════════════════════════════════════════════════════
+
+@register("/permission", "/perm")
+async def cmd_permission(ctx: CommandContext) -> None:
+    from core.operation_policy import (
+        PermissionMode,
+        get_permission_mode,
+        set_permission_mode,
+    )
+
+    target = ctx.arg.strip().lower()
+    if not target or target == "show":
+        current = get_permission_mode()
+        _print(c(BOLD, f"\n  Permission mode: {c(CYAN, current.value)}"))
+        _print(c(GRAY, "    strict — confirm high-risk and medium-risk shell commands"))
+        _print(c(GRAY, "    ctf    — balanced default: block critical paths, confirm destructive/outside-workspace ops"))
+        _print(c(GRAY, "    auto   — autonomous CTF sprint: keep critical blocks, auto-approve confirm-tier ops"))
+        _print(c(GRAY, "  Usage: /permission <strict|ctf|auto>"))
+        return
+
+    try:
+        updated = set_permission_mode(target)
+    except ValueError as exc:
+        _print(c(RED, f"  ✗ {exc}"))
+        return
+    _print(c(GREEN, f"  ✓ Permission mode switched to {updated.value}"))
+    if updated is PermissionMode.AUTO:
+        _print(c(YELLOW, "  ⚠ High-risk shell confirmations are auto-approved; critical path protections remain enforced."))

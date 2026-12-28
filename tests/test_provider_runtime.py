@@ -191,22 +191,27 @@ def test_provider_runtime_set_active_delegates_to_provider_config(monkeypatch):
     assert seen == {"name": "relay", "active": True}
 
 
-def test_provider_runtime_refuses_to_deactivate_deepseek(monkeypatch):
+def test_provider_runtime_allows_deactivating_user_provider_named_deepseek(monkeypatch):
     monkeypatch.setattr(provider_runtime, "PROVIDERS", {"deepseek": {"active": True}})
+    seen = {}
 
-    def fail_set_provider_active(_name, _active):
-        raise AssertionError("DeepSeek deactivate should be blocked before persistence")
+    def record_set_provider_active(name, active):
+        seen["name"] = name
+        seen["active"] = active
+        return True
 
     monkeypatch.setattr(
         provider_runtime.provider_config,
         "set_provider_active",
-        fail_set_provider_active,
+        record_set_provider_active,
     )
+    monkeypatch.setattr(provider_runtime, "init_providers", lambda force=False: None)
 
     ok, message = provider_runtime.set_active("deepseek", False)
 
-    assert ok is False
-    assert message == "DeepSeek is always active."
+    assert ok is True
+    assert seen == {"name": "deepseek", "active": False}
+    assert "always active" not in message.lower()
 
 
 def test_provider_runtime_save_key_writes_env_atomically_with_private_mode(tmp_path, monkeypatch):
@@ -434,6 +439,7 @@ def test_update_custom_provider_passes_empty_models_without_replacing(monkeypatc
 
 def test_update_custom_provider_rejects_builtin_and_missing(monkeypatch):
     monkeypatch.setitem(provider_runtime.PROVIDERS, "deepseek", {"api_key_env": "K"})
+    monkeypatch.setattr(provider_runtime, "BUILTIN_PROVIDER_NAMES", {"deepseek"})
 
     ok, err = provider_runtime.update_custom_provider(
         "deepseek", base_url="https://x.example.com/v1", api_format="openai")
@@ -640,4 +646,4 @@ def test_test_connection_reports_a_rejected_key_without_inferring():
 
     assert ok is False
     # A rejected key must be named as such, not reported as a bare status.
-    assert "/setkey" in msg
+    assert "/provider add" in msg

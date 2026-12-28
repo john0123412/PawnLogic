@@ -56,7 +56,14 @@ def missing_key_detail(session: Any) -> str | None:
     from config.providers import MODELS, validate_api_key
 
     model_alias = getattr(session, "model_alias", "")
-    if not model_alias or model_alias not in MODELS:
+    if not model_alias:
+        if not MODELS:
+            return (
+                "no API provider configured — run 'pawn' or /provider add "
+                "(OpenAI, Anthropic, or Responses)"
+            )
+        return None
+    if model_alias not in MODELS:
         return None
     key_ok, key_env = validate_api_key(model_alias)
     if key_ok:

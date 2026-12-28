@@ -435,7 +435,7 @@ def extract_tool_calls(
                 on_partial_xml()
 
             args = _parse_xml_args(args_block)
-            if name and args:
+            if name and (args or not args_block.strip()):
                 results.append({"name": name, "args": args, "_source": "xml"})
 
         if results:

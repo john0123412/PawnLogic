@@ -293,10 +293,24 @@ def _fetch_regex(raw_html: str, max_chars: int) -> str:
 
 # Main fetch entry.
 
+def _format_http_meta(status: int | None, headers: object) -> str:
+    """Format HTTP status and CTF-relevant response headers."""
+    lines: list[str] = []
+    if status is not None:
+        lines.append(f"HTTP Status: {status}")
+    if headers is not None and hasattr(headers, "items"):
+        interesting = ("content-type", "server", "set-cookie", "location", "www-authenticate")
+        for k, v in headers.items():
+            kl = str(k).lower()
+            if kl in interesting or kl.startswith("x-"):
+                lines.append(f"{k}: {v}")
+    return "\n".join(lines)
+
+
 def tool_fetch_url(a: dict) -> str:
     url       = a["url"]
     max_chars = int(a.get("max_chars", runtime_config()["fetch_max_chars"]))
-    strategy  = a.get("strategy", "auto")   # auto | jina | pandoc | direct
+    strategy  = str(a.get("strategy", "auto") or "auto").strip().lower()   # auto | jina | pandoc | direct | raw
     decision = evaluate_network_url(url, arguments=a)
     if not _confirm_network_decision(decision, a):
         return _decision_message(decision)
@@ -309,18 +323,20 @@ def tool_fetch_url(a: dict) -> str:
             f"Private network target authorized for this request: {decision.normalized_target}"
         )))
 
-    # 1. Jina Reader when auto or explicitly requested.
+    # 1. Jina Reader when auto or explicitly requested (skip for local/private targets & raw mode).
     if strategy in ("auto", "jina") and not private_target:
         result = _fetch_jina(url, max_chars, a)
         if result:
             return f"[Source: Jina Reader]\n{result}"
 
-    # 2. Direct raw HTML fetch.
-    print(c(BLUE, f"  🌐 [direct] {url[:70]}"))
+    # 2. Direct raw HTML fetch (also preserves 4xx/5xx bodies & headers for Web CTF debugging).
+    print(c(BLUE, f"  🌐 [{strategy if strategy == 'raw' else 'direct'}] {url[:70]}"))
+    status_code: int | None = None
+    resp_headers: object = None
     try:
         req = urllib.request.Request(url, headers={
             "User-Agent": _ua(),
-            "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
+            "Accept": "text/html,application/xhtml+xml,application/json,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
             "Accept-Encoding": "identity",
         })
@@ -330,11 +346,30 @@ def tool_fetch_url(a: dict) -> str:
                 final_decision = evaluate_network_url(final_url, arguments=a)
                 if not _confirm_network_decision(final_decision, a):
                     return _decision_message(final_decision)
+            status_code = getattr(resp, "status", None) or getattr(resp, "code", None)
+            resp_headers = getattr(resp, "headers", None)
             raw_html = resp.read(600_000).decode("utf-8", errors="replace")
     except _NetworkPolicyBlocked as e:
         return str(e)
+    except urllib.error.HTTPError as e:
+        status_code = e.code
+        resp_headers = e.headers
+        try:
+            raw_html = e.read(600_000).decode("utf-8", errors="replace")
+        except Exception:
+            raw_html = str(e)
+        if strategy == "raw" or private_target:
+            meta = _format_http_meta(status_code, resp_headers)
+            body = raw_html[:max_chars] + (f"\n...[Raw: truncated to {max_chars} chars]..." if len(raw_html) > max_chars else "")
+            return f"[Source: Raw HTTP Error]\n{meta}\n\n{body}"
+        return f"Fetch failed: HTTP Error {e.code}: {e.reason}\n{_format_http_meta(status_code, resp_headers)}\n{_fetch_regex(raw_html, min(max_chars, 2000))}"
     except Exception as e:
         return f"Fetch failed: {e}"
+
+    if strategy == "raw":
+        meta = _format_http_meta(status_code, resp_headers)
+        body = raw_html[:max_chars] + (f"\n...[Raw: truncated to {max_chars} chars]..." if len(raw_html) > max_chars else "")
+        return f"[Source: Raw HTTP]\n{meta}\n\n{body}" if meta else f"[Source: Raw HTTP]\n{body}"
 
     # 3. Pandoc if installed.
     if strategy in ("auto", "pandoc") and _has_pandoc:
@@ -342,8 +377,13 @@ def tool_fetch_url(a: dict) -> str:
         if result:
             return f"[Source: Pandoc]\n{result}"
 
-    # 4. Regex fallback.
-    return f"[Source: Regex cleanup]\n{_fetch_regex(raw_html, max_chars)}"
+    # 4. Regex fallback (prepend HTTP meta for direct/private targets).
+    cleaned = _fetch_regex(raw_html, max_chars)
+    if strategy == "direct" or private_target:
+        meta = _format_http_meta(status_code, resp_headers)
+        if meta:
+            return f"[Source: Regex cleanup]\n{meta}\n\n{cleaned}"
+    return f"[Source: Regex cleanup]\n{cleaned}"
 
 # ── Git ──────────────────────────────────────────────────
 
@@ -466,14 +506,14 @@ WEB_SCHEMAS = [
         "description": (
             "Fetch a URL and return readable text. "
             "Prefers Jina Reader, falls back to Pandoc, then regex cleanup. "
-            "strategy may be auto|jina|pandoc|direct."
+            "strategy may be auto|jina|pandoc|direct|raw. raw returns the response body unchanged."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "url":       {"type": "string"},
                 "max_chars": {"type": "integer", "description": "Maximum returned characters."},
-                "strategy":  {"type": "string",  "description": "auto|jina|pandoc|direct; default auto."},
+                "strategy":  {"type": "string",  "description": "auto|jina|pandoc|direct|raw; default auto. raw returns the response body unchanged."},
             },
             "required": ["url"],
         },

@@ -391,7 +391,7 @@ def build_session_prompt(
         "             web_select (adaptive CSS) · web_type · web_navigate\n"
         "  Sandbox  : run_code  (python / c / cpp / javascript / bash / rust / go / java)\n"
         "  Docker   : run_code_docker (one-shot container) · pwn_container (persistent container)\n"
-        "  Vision   : analyze_local_image  (jpg/png/gif/webp — gpt-4o / claude-sonnet)\n"
+        "  Vision   : analyze_local_image  (jpg/png/gif/webp — uses a configured vision model)\n"
         "  CTF/Pwn  : pwn_env · inspect_binary · pwn_rop · pwn_cyclic · pwn_disasm\n"
         "             pwn_libc · pwn_debug · pwn_one_gadget · pwn_timed_debug\n"
         "  Recon    : check_service (port -> PID/process/path/environment/shared libraries)\n"
@@ -420,7 +420,21 @@ def build_session_prompt(
         "  RULE: If a script fails, read guide.md, adjust parameters, and retry; write from scratch only when no pack matches.\n"
         "  RULE: All files produced by write_file must be written under ~/.pawnlogic/workspace/.\n"
         "       Relative paths are automatically redirected; absolute paths must stay inside the workspace.\n"
-        "       Example: write_file(path='exploit.py', content=...) writes to ~/.pawnlogic/workspace/exploit.py\n\n"
+        "       Example: write_file(path='exploit.py', content=...) writes to ~/.pawnlogic/workspace/exploit.py\n"
+        "       Exception: after /ctf init, relative paths evidence/..., scripts/..., memory.md, README.md, and writeup.md go to the challenge directory.\n\n"
+
+        "=== CTF Challenge Directory ===\n"
+        "One challenge uses one directory, created by /ctf init (no name needed).\n"
+        "When the type is known, the directory is named <type>-<name>, such as pwn-babyheap:\n"
+        "  README.md   challenge statement, category, target, and current status\n"
+        "  memory.md   findings, hypotheses, and next steps while solving\n"
+        "  writeup.md  writeup after solving\n"
+        "  ctf.json    challenge metadata\n"
+        "  evidence/   attachments, captures, binaries, screenshots, raw responses\n"
+        "  scripts/    solve scripts and helper scripts\n"
+        "Put evidence in evidence/, scripts in scripts/, and progress notes in memory.md.\n"
+        "Do not scatter these files in the parent directory or the session workspace.\n"
+        "If the working directory is the challenge directory, use it in place; otherwise use the challenge subdirectory created by /ctf init.\n\n"
 
         f"Working dir : {cwd}\n"
         # No wall-clock line here: the system prompt must stay byte-stable
@@ -457,10 +471,11 @@ def build_session_prompt(
         "       Use patch_file with SEARCH/REPLACE blocks for ALL code modifications.\n\n"
 
         "  ✗  NEVER write generated files to the project source directory.\n"
-        "       All artifacts (exploits, scripts, configs) go to ~/.pawnlogic/workspace/.\n"
+        "       All artifacts (exploits, scripts, configs) go to ~/.pawnlogic/workspace/,\n"
+        "       except CTF challenge files, which follow the CTF Challenge Directory layout above.\n"
         "       Relative paths are auto-redirected. Absolute paths outside workspace are blocked.\n\n"
 
-        "  ✗  NEVER call more than 3 tools concurrently. Plan them sequentially.\n\n"
+        "  ✗  NEVER call more than 8 tools concurrently. Plan them sequentially.\n\n"
 
         "  ✗  If list_dir or find_files has been called 2+ times without finding the target,\n"
         "       STOP and use /chat find <keyword> to check if you solved it in a past session.\n\n"

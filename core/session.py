@@ -33,7 +33,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 from config import (
-    DYNAMIC_CONFIG, MODELS, DEFAULT_MODEL,
+    DYNAMIC_CONFIG, MODELS, DEFAULT_MODEL, default_model_alias,
     validate_api_key, VERSION, GLOBAL_SKILLS_PATH,
     AGENT_PHASES,
     user_friendly_error,
@@ -140,7 +140,7 @@ from core.naming import link_old_path_to_new, stable_workspace_dir
 from core import plan_guard as _plan_guard
 from core.plan_protocol import plan_prompt_is_stale, plan_protocol_enabled, prompt_plan_protocol
 from tools.web_ops   import tool_web_search, tool_fetch_url, tool_git_op, WEB_SCHEMAS
-from tools.sandbox   import tool_run_code, SANDBOX_SCHEMAS
+from tools.sandbox   import tool_run_code, tool_check_deps, SANDBOX_SCHEMAS
 from tools.pwn_chain import (tool_pwn_env, tool_inspect_binary, tool_pwn_rop,
                               tool_pwn_cyclic, tool_pwn_disasm, tool_pwn_libc,
                               tool_pwn_debug, tool_pwn_one_gadget,
@@ -343,6 +343,7 @@ _BASE_TOOL_MAP: dict = {
     "fetch_url":           tool_fetch_url,
     "git_op":              tool_git_op,
     "run_code":            tool_run_code,
+    "check_deps":          tool_check_deps,
     "pwn_env":             tool_pwn_env,
     "inspect_binary":      tool_inspect_binary,
     "pwn_rop":             tool_pwn_rop,
@@ -674,7 +675,7 @@ def detach_external_mcp_tools() -> None:
 # terminal and not injected into conversation context.
 # ════════════════════════════════════════════════════════
 
-_MAX_CONCURRENT_TOOLS  = 3
+_MAX_CONCURRENT_TOOLS  = 8
 _MAX_SOFT_CORRECTIONS  = 2   # max soft intercepts; tools still run and receive correction signal
 _MAX_HARD_KILLS        = 1   # hard-stop threshold after soft intercepts are exhausted
 _MAX_PLAN_ONLY_RECOVERIES = _plan_guard.MAX_PLAN_ONLY_RECOVERIES
@@ -685,12 +686,13 @@ _MAX_PLAN_ONLY_RECOVERIES = _plan_guard.MAX_PLAN_ONLY_RECOVERIES
 
 _URGENT_THRESHOLD_SEC = 30   # trigger URGENT_MODE when remaining time is below 30s
 
-# Fast model candidates used for automatic switching under time pressure.
-_URGENT_MODEL_CANDIDATES = [
-    "ds-v4-flash",
-    "claude-haiku",
-    "gpt-4.1",
-]
+def _urgent_model_candidates() -> list[str]:
+    """Fast configured models for automatic switching under time pressure.
+
+    Derived from the live model table: no preset aliases are bundled, so a
+    hard-coded candidate list would silently never match.
+    """
+    return [alias for alias in MODELS if is_fast_model(alias)]
 
 _LOGIC_REFRESH_INTERVAL = 20   # Trigger a phase summary every 20 iterations.
 
@@ -764,7 +766,7 @@ class AgentSession:
 
     def __init__(self, *, live_turns: bool = False):
         self.session_id  = _gen_id()
-        self.model_alias = DEFAULT_MODEL
+        self.model_alias = default_model_alias() or DEFAULT_MODEL
         self.messages: list = []
         self.cwd         = os.getcwd()
         self.workspace_dir = stable_workspace_dir(self.session_id)
@@ -1048,7 +1050,7 @@ class AgentSession:
     def model(self) -> dict:
         # Defensive .get(): stale aliases restored from old sessions fall back to
         # DEFAULT_MODEL instead of crashing with KeyError.
-        return MODELS.get(self.model_alias, MODELS[DEFAULT_MODEL])
+        return MODELS.get(self.model_alias) or (MODELS.get(DEFAULT_MODEL) if DEFAULT_MODEL else None) or {"id": self.model_alias, "provider": "", "desc": "", "color": "", "vision": False, "reasoning": False}
 
     def _reset_system_prompt(self, knowledge_query: str = ""):
         plan_protocol = plan_protocol_enabled(self.model_alias)
@@ -1848,7 +1850,7 @@ class AgentSession:
                     f"  ⛔ [CoT Guard] Missing <plan> for {plan_rejected} consecutive attempts; task stopped."
                     ))
             print(c(GRAY,
-                    "  Suggestions: 1. Simplify the instruction  2. Switch to a stronger model (/model ds-v4-pro)"
+                    "  Suggestions: 1. Simplify the instruction  2. Switch to a stronger model (/model <alias>)"
                     ))
             logger.warning(
                 "CoT Guard: hard kill triggered | "
@@ -2028,8 +2030,10 @@ class AgentSession:
                 try:
                     _audit_metadata = None
                     try:
-                        from core.ctf_workspace import ctf_audit_metadata
-                        _ctf_meta = ctf_audit_metadata(self.workspace_dir)
+                        from core.ctf_workspace import ctf_audit_metadata, resolve_challenge_dir
+                        _ctf_meta = ctf_audit_metadata(resolve_challenge_dir(self, self.cwd))
+                        if not _ctf_meta:
+                            _ctf_meta = ctf_audit_metadata(self.workspace_dir)
                         if _ctf_meta:
                             _audit_metadata = {"ctf": _ctf_meta}
                     except Exception:
@@ -2159,7 +2163,7 @@ class AgentSession:
             model_alias=self.model_alias,
             is_fast_model=is_fast_model,
             find_fast_peer=find_fast_peer,
-            candidates=_URGENT_MODEL_CANDIDATES,
+            candidates=_urgent_model_candidates(),
             available_models=MODELS,
             validate_api_key=validate_api_key,
         )

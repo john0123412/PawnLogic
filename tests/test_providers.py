@@ -11,7 +11,6 @@ Covers:
   - PROVIDERS and MODELS dicts are structurally valid
 """
 
-import os
 import sys
 from pathlib import Path
 
@@ -77,34 +76,31 @@ def test_normalize_url_strips_trailing_slash():
 # ── validate_api_key ──────────────────────────────────────
 
 def test_validate_api_key_missing_returns_false(monkeypatch):
-    # Temporarily ensure the env var is unset
-    model = DEFAULT_MODEL
-    prov_key = PROVIDERS[MODELS[model]["provider"]]["api_key_env"]
     monkeypatch.setattr(_provider_config, "_providers_initialized", True)
-    original = os.environ.pop(prov_key, None)
+    register_provider("pytest_p", {"base_url": "https://api.example.com/v1/chat/completions", "api_key_env": "PYTEST_P_KEY", "api_format": "openai", "active": True})
+    register_model("pytest_m", {"id": "m1", "provider": "pytest_p", "desc": "test", "color": "", "vision": False})
+    monkeypatch.delenv("PYTEST_P_KEY", raising=False)
     try:
-        ok, env = validate_api_key(model)
+        ok, env = validate_api_key("pytest_m")
         assert ok is False
-        assert env == prov_key
+        assert env == "PYTEST_P_KEY"
     finally:
-        if original is not None:
-            os.environ[prov_key] = original
+        remove_model("pytest_m")
+        remove_provider("pytest_p")
 
 
-def test_validate_api_key_present_returns_true():
-    model = DEFAULT_MODEL
-    prov_key = PROVIDERS[MODELS[model]["provider"]]["api_key_env"]
-    original = os.environ.get(prov_key)
-    os.environ[prov_key] = "sk-test-key-12345"
+def test_validate_api_key_present_returns_true(monkeypatch):
+    monkeypatch.setattr(_provider_config, "_providers_initialized", True)
+    register_provider("pytest_p2", {"base_url": "https://api.example.com/v1/chat/completions", "api_key_env": "PYTEST_P2_KEY", "api_format": "openai", "active": True})
+    register_model("pytest_m2", {"id": "m2", "provider": "pytest_p2", "desc": "test", "color": "", "vision": False})
+    monkeypatch.setenv("PYTEST_P2_KEY", "sk-test-key-12345")
     try:
-        ok, env = validate_api_key(model)
+        ok, env = validate_api_key("pytest_m2")
         assert ok is True
         assert env == ""
     finally:
-        if original is None:
-            os.environ.pop(prov_key, None)
-        else:
-            os.environ[prov_key] = original
+        remove_model("pytest_m2")
+        remove_provider("pytest_p2")
 
 
 # ── get_api_format ────────────────────────────────────────
@@ -114,16 +110,29 @@ def test_get_api_format_openai_model():
     assert get_api_format("gpt-4o") == "openai"
 
 
-def test_get_api_format_anthropic_model():
-    assert get_api_format("claude-sonnet") == "anthropic"
-    assert get_api_format("claude-haiku") == "anthropic"
+def test_get_api_format_anthropic_model(monkeypatch):
+    monkeypatch.setattr(_provider_config, "_providers_initialized", True)
+    register_provider("pytest_ant", {"base_url": "https://api.example.com/v1/messages", "api_key_env": "PYTEST_ANT_KEY", "api_format": "anthropic", "active": True})
+    register_model("pytest_ant_m", {"id": "claude-custom", "provider": "pytest_ant", "desc": "test", "color": "", "vision": True})
+    try:
+        assert get_api_format("pytest_ant_m") == "anthropic"
+    finally:
+        remove_model("pytest_ant_m")
+        remove_provider("pytest_ant")
 
 
 # ── list_vision_models ────────────────────────────────────
 
-def test_list_vision_models_not_empty():
-    vision = list_vision_models()
-    assert len(vision) > 0
+def test_list_vision_models_not_empty(monkeypatch):
+    monkeypatch.setattr(_provider_config, "_providers_initialized", True)
+    register_provider("pytest_vis_p", {"base_url": "https://api.example.com/v1/chat/completions", "api_key_env": "PYTEST_VIS_KEY", "api_format": "openai", "active": True})
+    register_model("pytest_vis_m", {"id": "vis-1", "provider": "pytest_vis_p", "desc": "test", "color": "", "vision": True})
+    try:
+        vision = list_vision_models()
+        assert "pytest_vis_m" in vision
+    finally:
+        remove_model("pytest_vis_m")
+        remove_provider("pytest_vis_p")
 
 
 def test_list_vision_models_all_have_vision_flag():
@@ -176,8 +185,10 @@ def test_models_provider_exists():
             f"MODELS[{alias!r}].provider={m['provider']!r} not in PROVIDERS"
 
 
-def test_default_model_exists():
-    assert DEFAULT_MODEL in MODELS
+def test_default_model_is_empty_without_presets():
+    assert DEFAULT_MODEL == ""
+    assert not _provider_config.BUILTIN_PROVIDER_NAMES
+    assert not _provider_config.BUILTIN_MODEL_ALIASES
 
 
 # ── provider store interface ──────────────────────────────

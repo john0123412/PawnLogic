@@ -15,7 +15,7 @@ DEFAULT_RETRY_AFTER_MAX = 10
 
 HTTP_STATUS_HINTS: dict[int, tuple[str, str]] = {
     400: ("Bad Request", "provider rejected the request; check model ID, base URL, and request format."),
-    401: ("Unauthorized", "API key is missing or invalid; reconfigure it with /setkey."),
+    401: ("Unauthorized", "API key is missing or invalid; reconfigure the provider with /provider add."),
     403: ("Forbidden", "API key was rejected or lacks access to this model/provider."),
     404: ("Not Found", "endpoint or model was not found; check the provider Base URL and model ID."),
     408: ("Request Timeout", "provider timed out before sending a response."),

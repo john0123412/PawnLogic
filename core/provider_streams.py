@@ -124,6 +124,7 @@ def parse_anthropic_sse_event(
                 "id": block.get("id", ""),
                 "name": block.get("name", ""),
                 "args": "",
+                "emitted": False,
             }
         return None
 
@@ -144,6 +145,7 @@ def parse_anthropic_sse_event(
             partial = delta.get("partial_json", "")
             tb = state.get("tool_blocks", {}).get(idx, {})
             tb["args"] = tb.get("args", "") + partial
+            tb["emitted"] = True
             # Persist the slot even when the content_block_start was missed,
             # so fragments still emit the accumulated id/name/args.
             state.setdefault("tool_blocks", {})[idx] = tb
@@ -165,6 +167,25 @@ def parse_anthropic_sse_event(
         return None
 
     if etype == "content_block_stop":
+        idx = data.get("index", 0)
+        tb = state.get("tool_blocks", {}).get(idx)
+        if tb and not tb.get("emitted") and tb.get("name"):
+            tb["emitted"] = True
+            return {
+                "choices": [{
+                    "delta": {
+                        "tool_calls": [{
+                            "index": idx,
+                            "id": tb.get("id", ""),
+                            "function": {
+                                "name": tb.get("name", ""),
+                                "arguments": tb.get("args") or "{}",
+                            },
+                        }],
+                    },
+                    "finish_reason": None,
+                }],
+            }
         return None
 
     if etype == "message_delta":

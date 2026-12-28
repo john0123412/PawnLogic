@@ -58,11 +58,7 @@ def _active_runtime_context():
 
 def _path_is_within(root: Path, candidate: Path) -> bool:
     """Return whether a resolved candidate is contained by a resolved root."""
-    try:
-        candidate.relative_to(root)
-    except ValueError:
-        return False
-    return True
+    return candidate.is_relative_to(root)
 
 
 def _context_cwd() -> Path:
@@ -300,6 +296,13 @@ def _resolve_write_path(path: str) -> tuple:
         except ValueError:
             return "", f"SECURITY BLOCK: '{path}' is outside the workspace. Write under {WORKSPACE_DIR}/."
         return str(resolved), ""
+
+    # CTF challenge layout files stay in the initialized challenge directory.
+    from core.ctf_workspace import challenge_write_target_or_none
+
+    challenge_target = challenge_write_target_or_none(_context_cwd(), path)
+    if challenge_target is not None:
+        return str(challenge_target), ""
 
     # Relative paths are redirected into the current session workspace.
     try:

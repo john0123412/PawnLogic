@@ -102,11 +102,6 @@ except ImportError:
 # Key wizard
 # ════════════════════════════════════════════════════════
 
-# Built-in providers the wizard offers, in menu order.  Custom endpoints are
-# configured through ``/provider add``; offering a key for a provider that
-# does not exist only reports success while ``/model`` stays empty.
-_WIZARD_PROVIDER_ORDER = ("deepseek", "openai", "anthropic")
-
 _KEY_URLS = {
     "DEEPSEEK_API_KEY":  "https://platform.deepseek.com/api_keys",
     "OPENAI_API_KEY":    "https://platform.openai.com/api-keys",
@@ -123,8 +118,7 @@ def _wizard_providers() -> list[tuple[str, str, str, str, str]]:
     providers = provider_config.provider_snapshot()
     models = provider_config.model_snapshot()
     rows = []
-    for name in _WIZARD_PROVIDER_ORDER:
-        cfg = providers.get(name)
+    for name, cfg in providers.items():
         if not cfg or not cfg.get("api_key_env"):
             continue
         aliases = [a for a, m in models.items() if m.get("provider") == name]
@@ -162,6 +156,10 @@ Select providers to configure. You can run this multiple times:
 """)
 
     wizard_rows = _wizard_providers()
+    if not wizard_rows:
+        _print(c(YELLOW, "  No providers are configured yet."))
+        _print(c(GRAY, "  Run /provider add to configure an OpenAI, Anthropic, or Responses endpoint.\n"))
+        return False
     for num, _name, env_var, label, hint in wizard_rows:
         already = ""
         if os.environ.get(env_var):
@@ -169,7 +167,7 @@ Select providers to configure. You can run this multiple times:
         _print(f"  {c(CYAN, f'[{num}]')} {c(BOLD, f'{label:18}')} {c(GRAY, hint)}{already}")
 
     _print(f"\n  {c(GRAY, 'Other OpenAI/Anthropic-compatible endpoints: /provider add')}")
-    _print(f"\n  {c(GRAY, '[0]')} Skip for now. Configure later with /setkey or ~/.pawnlogic/.env.")
+    _print(f"\n  {c(GRAY, '[0]')} Skip for now. Configure later with /provider add or ~/.pawnlogic/.env.")
     _print()
 
     configured_any = False
@@ -226,7 +224,7 @@ Select providers to configure. You can run this multiple times:
             break
 
     if not configured_any:
-        _print(c(YELLOW, "\n  No key configured. Use /setkey after startup to configure one.\n"))
+        _print(c(YELLOW, "\n  No key configured. Use /provider add after startup to configure one.\n"))
 
     return configured_any
 
@@ -463,7 +461,7 @@ async def _provider_test(session, model_alias: str = "") -> None:
 
     ok, env = validate_api_key(model_alias)
     if not ok:
-        _print(c(RED, f"  ✗ {env} is not configured. Use /setkey or /provider add."))
+        _print(c(RED, f"  ✗ {env} is not configured. Use /provider add to configure a provider, or /setkey to set its key."))
         return
 
     model_cfg = MODELS[model_alias]
@@ -651,10 +649,6 @@ async def _provider_fetch(
     came from the interactive REPL; it lets the model multi-select run inside
     the running Application instead of building a second one (ADR 0010).
     """
-    _BUILTIN = {"deepseek", "openai", "anthropic"}
-    if alias in _BUILTIN:
-        _print(c(RED, f"  ✗ Refusing to modify built-in provider '{alias}'."))
-        return
 
     prov = PROVIDERS.get(alias)
     if not prov:
@@ -893,7 +887,7 @@ async def _apply_model(ctx: CommandContext, alias: str, *, offer_effort: bool = 
     session.model_alias = alias
     ok, env = validate_api_key(alias)
     if not ok:
-        _print(c(YELLOW, f"  ⚠ Switched to {alias}, but {env} is not set. Configure it with /setkey."))
+        _print(c(YELLOW, f"  ⚠ Switched to {alias}, but {env} is not set. Configure it with /setkey, or add a provider with /provider add."))
         return
     _print(c(GREEN, f"  ✓ Switched to {c(models.get(alias, {}).get('color', ''), alias)}"))
 
@@ -936,7 +930,7 @@ async def cmd_model(ctx: CommandContext) -> None:
         # Claude Code style inline selector.
         _vm = _visible_models()
         if not _vm:
-            _print(c(YELLOW, "  ⚠ No models with configured API keys are available. Use /setkey first."))
+            _print(c(YELLOW, "  ⚠ No models with configured API keys are available. Use /provider add to configure one."))
         elif _HAS_PROMPT_TOOLKIT:
             from collections import defaultdict
             _groups: dict[str, list] = defaultdict(list)

@@ -4,7 +4,8 @@ config/__init__.py - backward-compatible import entry point.
 External code can keep using `from config import X` or `import config; config.X`.
 """
 from .providers import (
-    PROVIDERS, MODELS, DEFAULT_MODEL, VISION_PRIORITY,
+    PROVIDERS, MODELS, DEFAULT_MODEL, VISION_PRIORITY, default_model_alias,
+    resolve_model_alias,
     NAMING_MODEL_CHAIN, CUSTOM_PROVIDERS_PATH,
     get_api_config, get_api_format, get_provider_config,
     validate_api_key, list_configured_models,
@@ -32,7 +33,8 @@ from .paths import (
 )
 
 __all__ = [
-    "PROVIDERS", "MODELS", "DEFAULT_MODEL", "VISION_PRIORITY",
+    "PROVIDERS", "MODELS", "DEFAULT_MODEL", "VISION_PRIORITY", "default_model_alias",
+    "resolve_model_alias",
     "NAMING_MODEL_CHAIN", "CUSTOM_PROVIDERS_PATH",
     "get_api_config", "get_api_format", "get_provider_config",
     "validate_api_key", "list_configured_models",

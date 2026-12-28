@@ -423,3 +423,542 @@ def export_ctf_writeup(
         build_ctf_writeup(metadata=metadata, messages=messages, session_id=session_id),
     )
     return output
+
+
+# ════════════════════════════════════════════════════════
+# Challenge directory layout (see AGENT.md, "CTF Challenge Directory Layout").
+# ════════════════════════════════════════════════════════
+
+CTF_LAYOUT_DIRS = ("evidence", "scripts")
+CTF_README_FILENAME = "README.md"
+CTF_MEMORY_FILENAME = "memory.md"
+CTF_LAYOUT_FILES = (
+    CTF_README_FILENAME,
+    CTF_MEMORY_FILENAME,
+    CTF_WRITEUP_FILENAME,
+    CTF_METADATA_FILENAME,
+)
+_ACTIVE_MAP_FILENAME = "ctf_active.json"
+_NUMBERED_DIR_RE = re.compile(r"^challenge-(\d+)$")
+_UNSAFE_DIR_CHARS_RE = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
+_STATEMENT_STEMS = {
+    "challenge",
+    "task",
+    "description",
+    "problem",
+    "statement",
+    "\u9898\u76ee",
+    "\u9898\u9762",
+}
+_STATEMENT_SUFFIXES = {"", ".txt", ".md", ".markdown"}
+_ATTACHMENT_SUFFIXES = {
+    ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar",
+    ".bin", ".elf", ".exe", ".pcap", ".pcapng", ".cap", ".apk", ".jar",
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".pdf", ".so", ".dll",
+    ".wasm", ".img", ".iso", ".raw", ".dmp", ".mem", ".vmem", ".class",
+    ".pyc", ".o", ".out",
+}
+_COMPOUND_SUFFIXES = (".tar.gz", ".tar.bz2", ".tar.xz")
+
+
+def sanitize_challenge_dirname(name: str) -> str:
+    """Turn a challenge title or attachment name into a safe directory name."""
+    text = str(name or "").replace("\x00", "").strip()
+    text = text.replace("\\", "/").rstrip("/")
+    if "/" in text:
+        text = text.rsplit("/", 1)[-1]
+    text = _UNSAFE_DIR_CHARS_RE.sub("-", text)
+    text = re.sub(r"\s+", "-", text)
+    text = re.sub(r"-{2,}", "-", text).strip(" .-_")
+    if text in {"", ".", ".."}:
+        return ""
+    return text[:80].strip(" .-_")
+
+
+def is_challenge_workspace(path: str | Path) -> bool:
+    """Return True when *path* is already a challenge directory of this layout."""
+    directory = Path(path).expanduser()
+    if not directory.is_dir():
+        return False
+    if (directory / CTF_METADATA_FILENAME).is_file():
+        return True
+    return all((directory / name).is_dir() for name in CTF_LAYOUT_DIRS)
+
+
+def _is_within(path: Path, base: Path) -> bool:
+    """Return True when *path* resolves to *base* or a directory under it."""
+    try:
+        resolved = path.expanduser().resolve()
+        base_resolved = base.expanduser().resolve()
+    except OSError:
+        return False
+    return resolved == base_resolved or base_resolved in resolved.parents
+
+
+def _attachment_stem(filename: str) -> str:
+    lowered = filename.lower()
+    for suffix in _COMPOUND_SUFFIXES:
+        if lowered.endswith(suffix):
+            return filename[: -len(suffix)]
+    return Path(filename).stem
+
+
+def _visible_files(directory: Path) -> list[Path]:
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        return []
+    return sorted(
+        (
+            entry
+            for entry in entries
+            if not entry.name.startswith(".") and entry.is_file()
+        ),
+        key=lambda item: item.name,
+    )
+
+
+def _is_statement_file(path: Path) -> bool:
+    suffix = path.suffix.lower()
+    stem = path.stem.lower() if suffix else path.name.lower()
+    return stem in _STATEMENT_STEMS and suffix in _STATEMENT_SUFFIXES
+
+
+def _title_from_statement(path: Path) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")[:4096]
+    except OSError:
+        return ""
+    lines = [line.strip() for line in text.splitlines()]
+    for line in lines:
+        match = re.match(r"^#{1,6}\s+(.+?)\s*#*$", line)
+        if match:
+            return match.group(1).strip()
+    for line in lines:
+        match = re.match(r"^(?:title|name|\u9898\u76ee|\u6807\u9898)\s*[:\uff1a]\s*(.+)$", line, re.IGNORECASE)
+        if match:
+            return match.group(1).strip()
+    for line in lines:
+        if _is_category_line(line):
+            continue
+        if line and len(line) <= 80 and not line.startswith(("```", "{", "<")):
+            return line
+    return ""
+
+
+_CATEGORY_LINE_RE = re.compile(
+    r"^(?:[-*+]\s+)?(?:\*\*|__)?\s*"
+    r"(?:category|type|challenge\s+type|\u7c7b\u578b|\u5206\u7c7b|\u9898\u578b|\u9898\u76ee\u7c7b\u578b|\u9898\u76ee\u5206\u7c7b)"
+    r"\s*(?:\*\*|__)?\s*[:\uff1a]\s*(?:\*\*|__)?\s*(.+?)\s*(?:\*\*|__)?\s*$",
+    re.IGNORECASE,
+)
+# Recognized CTF types and aliases -> short lowercase directory token.
+_CATEGORY_ALIASES: dict[str, str] = {
+    "pwn": "pwn", "pwnable": "pwn", "binary": "pwn", "binary exploitation": "pwn",
+    "exploitation": "pwn", "\u4e8c\u8fdb\u5236": "pwn", "\u4e8c\u8fdb\u5236\u6f0f\u6d1e": "pwn",
+    "\u6f0f\u6d1e\u5229\u7528": "pwn",
+    "web": "web", "web security": "web",
+    "reverse": "reverse", "reversing": "reverse", "rev": "reverse", "re": "reverse",
+    "reverse engineering": "reverse", "\u9006\u5411": "reverse", "\u9006\u5411\u5de5\u7a0b": "reverse",
+    "crypto": "crypto", "cryptography": "crypto", "\u5bc6\u7801": "crypto", "\u5bc6\u7801\u5b66": "crypto",
+    "\u5bc6\u7801\u5206\u6790": "crypto",
+    "misc": "misc", "miscellaneous": "misc", "\u6742\u9879": "misc",
+    "forensics": "forensics", "forensic": "forensics", "digital forensics": "forensics",
+    "\u53d6\u8bc1": "forensics", "\u6570\u5b57\u53d6\u8bc1": "forensics", "\u7535\u5b50\u53d6\u8bc1": "forensics",
+    "osint": "osint", "open source intelligence": "osint", "\u5f00\u6e90\u60c5\u62a5": "osint",
+    "malware": "malware", "malware analysis": "malware", "\u6076\u610f\u8f6f\u4ef6": "malware",
+    "\u6076\u610f\u4ee3\u7801": "malware", "\u75c5\u6bd2\u5206\u6790": "malware",
+}
+
+
+def normalize_challenge_category(value: str) -> str:
+    """Map a category label to pwn/web/reverse/crypto/misc/forensics/osint/malware.
+
+    Returns "" when the label is not a recognized CTF type. Never guesses.
+    """
+    text = str(value or "").replace("\x00", "").strip().strip("`*_[](){}\"'").strip()
+    if not text:
+        return ""
+    lowered = " ".join(text.lower().split())
+    if lowered in _CATEGORY_ALIASES:
+        return _CATEGORY_ALIASES[lowered]
+    # "pwn/heap", "Web - XSS", "crypto (rsa)": look at the leading label only.
+    head = re.split(r"[\s/|,\uff0c\u3001(\uff08:\uff1a\-]+", lowered, maxsplit=1)[0].strip()
+    if head and head != lowered and head in _CATEGORY_ALIASES:
+        return _CATEGORY_ALIASES[head]
+    compact = lowered.replace(" ", "")
+    return _CATEGORY_ALIASES.get(compact, "")
+
+
+def _is_category_line(line: str) -> bool:
+    return bool(_CATEGORY_LINE_RE.match(line.strip()))
+
+
+def _category_from_statement(path: Path) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")[:8192]
+    except OSError:
+        return ""
+    found: set[str] = set()
+    for raw in text.splitlines():
+        match = _CATEGORY_LINE_RE.match(raw.strip())
+        if match:
+            token = normalize_challenge_category(match.group(1))
+            if token:
+                found.add(token)
+    # Conflicting category lines are not reliable.
+    return found.pop() if len(found) == 1 else ""
+
+
+def _single_statement(directory: Path) -> Path | None:
+    statements = [item for item in _visible_files(directory) if _is_statement_file(item)]
+    return statements[0] if len(statements) == 1 else None
+
+
+def obvious_challenge_category(directory: str | Path) -> str:
+    """Return the normalized type written in the single statement file, else ""."""
+    statement = _single_statement(Path(directory).expanduser())
+    if statement is None:
+        return ""
+    return _category_from_statement(statement)
+
+
+def apply_category_prefix(name: str, category: str) -> str:
+    """Return ``<type>-<name>`` unless *name* already carries that type prefix."""
+    if not name or not category:
+        return name
+    lowered = name.lower()
+    if lowered.startswith(category + "-") or lowered.startswith(category + "_"):
+        return name
+    return f"{category}-{name}"
+
+
+def obvious_challenge_name(directory: str | Path) -> str:
+    """Return a challenge name that is obvious from files in *directory*, else ""."""
+    base = Path(directory).expanduser()
+    files = _visible_files(base)
+    statements = [item for item in files if _is_statement_file(item)]
+    if len(statements) == 1:
+        title = _title_from_statement(statements[0])
+        name = sanitize_challenge_dirname(title) if title else ""
+        return name or sanitize_challenge_dirname(_attachment_stem(statements[0].name))
+    if len(files) == 1:
+        return sanitize_challenge_dirname(_attachment_stem(files[0].name))
+    attachments = [
+        item
+        for item in files
+        if item.suffix.lower() in _ATTACHMENT_SUFFIXES
+        or item.name.lower().endswith(_COMPOUND_SUFFIXES)
+    ]
+    if len(attachments) == 1:
+        return sanitize_challenge_dirname(_attachment_stem(attachments[0].name))
+    return ""
+
+
+def _next_numbered_dirname(parent: Path, prefix: str = "challenge") -> str:
+    pattern = _NUMBERED_DIR_RE if prefix == "challenge" else re.compile(
+        r"^" + re.escape(prefix) + r"-(\d+)$"
+    )
+    used: set[int] = set()
+    existing: set[str] = set()
+    try:
+        for entry in parent.iterdir():
+            existing.add(entry.name)
+            match = pattern.match(entry.name)
+            if match:
+                used.add(int(match.group(1)))
+    except OSError:
+        pass
+    number = 1
+    while number in used or f"{prefix}-{number:02d}" in existing:
+        number += 1
+    return f"{prefix}-{number:02d}"
+
+
+def _dir_is_empty(path: Path) -> bool:
+    try:
+        return not any(path.iterdir())
+    except OSError:
+        return False
+
+
+def _child_reusable(parent: Path, candidate: Path) -> bool:
+    """Return True when an existing child dir may be reused as the challenge.
+
+    A symlinked child that resolves outside *parent* is never reused:
+    adopting it would write the layout (including scripts/) into an
+    external directory the operator did not choose.
+    """
+    if not candidate.is_dir() or not _is_within(candidate, parent):
+        return False
+    return is_challenge_workspace(candidate) or _dir_is_empty(candidate)
+
+
+def _available_child(parent: Path, name: str) -> Path:
+    """Pick parent/name, reusing it when it is a challenge dir or empty."""
+    candidate = parent / name
+    if not candidate.exists() and not candidate.is_symlink():
+        return candidate
+    if _child_reusable(parent, candidate):
+        return candidate
+    index = 2
+    while True:
+        alternative = parent / f"{name}-{index}"
+        if not alternative.exists() and not alternative.is_symlink():
+            return alternative
+        if _child_reusable(parent, alternative):
+            return alternative
+        index += 1
+
+
+def _active_map_path() -> Path:
+    raw = os.environ.get("PAWNLOGIC_HOME")
+    home = Path(raw).expanduser() if raw else Path.home() / ".pawnlogic"
+    return home / _ACTIVE_MAP_FILENAME
+
+
+def _load_active_map() -> dict[str, str]:
+    path = _active_map_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): str(v) for k, v in data.items() if isinstance(v, str)}
+
+
+def remember_active_challenge(base_dir: str | Path, challenge_dir: str | Path) -> None:
+    """Record which challenge directory was initialized from *base_dir*."""
+    mapping = _load_active_map()
+    mapping[str(Path(base_dir).expanduser().resolve())] = str(
+        Path(challenge_dir).expanduser().resolve()
+    )
+    path = _active_map_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write_text(path, json.dumps(mapping, indent=2, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def active_challenge_for(base_dir: str | Path) -> Path | None:
+    base = Path(base_dir).expanduser()
+    recorded = _load_active_map().get(str(base.resolve()))
+    if not recorded:
+        return None
+    candidate = Path(recorded)
+    # The active map is a hint, not an authority: a stale or tampered record
+    # must not redirect challenge writes outside the working directory.
+    if candidate.is_dir() and is_challenge_workspace(candidate) and _is_within(candidate, base):
+        return candidate
+    return None
+
+
+def _readme_template(name: str, category: str, source: str, status: str) -> str:
+    return (
+        f"# {name or 'Challenge'}\n\n"
+        f"- Category: {category or '-'}\n"
+        f"- Target: {source or '-'}\n"
+        f"- Status: {status or 'draft'}\n\n"
+        "## Statement\n\n"
+        "Paste the challenge statement here.\n"
+    )
+
+
+def _memory_template() -> str:
+    return (
+        "# Memory\n\n"
+        "Findings, hypotheses, and next steps while solving this challenge.\n\n"
+        "## Findings\n\n"
+        "## Hypotheses\n\n"
+        "## Next steps\n"
+    )
+
+
+def _writeup_template(name: str) -> str:
+    return f"# {name or 'Challenge'} Writeup\n\nWrite the writeup here after solving.\n"
+
+
+def _create_if_missing(path: Path, content: str) -> bool:
+    if path.exists():
+        return False
+    try:
+        with open(path, "x", encoding="utf-8") as handle:
+            handle.write(content)
+    except FileExistsError:
+        return False
+    return True
+
+
+def ensure_challenge_layout(challenge_dir: str | Path, metadata: CTFMetadata) -> list[str]:
+    """Create missing layout folders and files. Existing files are never overwritten."""
+    directory = Path(challenge_dir).expanduser()
+    created: list[str] = []
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in CTF_LAYOUT_DIRS:
+        target = directory / name
+        if not target.exists():
+            target.mkdir(parents=True, exist_ok=True)
+            created.append(name + "/")
+    name = metadata.challenge_name or directory.name
+    templates = {
+        CTF_README_FILENAME: _readme_template(name, metadata.category, metadata.source, metadata.status),
+        CTF_MEMORY_FILENAME: _memory_template(),
+        CTF_WRITEUP_FILENAME: _writeup_template(name),
+    }
+    for filename, content in templates.items():
+        if _create_if_missing(directory / filename, content):
+            created.append(filename)
+    return created
+
+
+def init_challenge_workspace(
+    base_dir: str | Path,
+    *,
+    requested_name: str = "",
+    category: str = "",
+    source: str = "",
+) -> tuple[Path, CTFMetadata, str]:
+    """Create or fill the challenge directory for ``/ctf init``.
+
+    Returns (challenge_dir, metadata, naming_reason).
+    """
+    base = Path(base_dir).expanduser()
+    base.mkdir(parents=True, exist_ok=True)
+    requested = sanitize_challenge_dirname(requested_name)
+    given_category = normalize_challenge_category(category)
+    # An explicit --category wins; if it is given but not a recognized type,
+    # do not fall back to the statement.
+    category_given = bool(str(category or "").strip())
+    inferred_category = "" if category_given else obvious_challenge_category(base)
+    type_token = given_category or inferred_category
+
+    if is_challenge_workspace(base):
+        target = base
+        reason = "current directory is the challenge directory"
+    elif requested:
+        target = _available_child(base, apply_category_prefix(requested, type_token))
+        reason = "name given to /ctf init"
+        if type_token:
+            reason += ", prefixed with the challenge type"
+    else:
+        active = active_challenge_for(base)
+        obvious = obvious_challenge_name(base)
+        if active is not None and active.resolve() != base.resolve():
+            target = active
+            reason = "challenge directory already initialized here"
+        elif obvious:
+            target = _available_child(base, apply_category_prefix(obvious, type_token))
+            reason = "named from the challenge title or attachment"
+            if type_token:
+                reason += ", prefixed with the challenge type"
+        elif type_token:
+            target = base / _next_numbered_dirname(base, type_token)
+            reason = "numbered automatically with the challenge type"
+        else:
+            target = base / _next_numbered_dirname(base)
+            reason = "numbered automatically"
+
+    existing = load_ctf_metadata(target, strict=True) if target.exists() else None
+    display_name = _clean_text(requested_name) if requested else ""
+    fallback_name = display_name or (existing.challenge_name if existing else "") or target.name
+    # Re-running init on an existing challenge merges into its metadata:
+    # fields already recorded (above all challenge_name) are preserved and
+    # only gaps are filled from the new invocation.
+    metadata = init_ctf_metadata(
+        target,
+        challenge_name="" if existing and existing.challenge_name else fallback_name,
+        category="" if existing and existing.category else category,
+        source="" if existing and existing.source else source,
+    )
+    if inferred_category and not metadata.category:
+        metadata.category = inferred_category
+        save_ctf_metadata(target, metadata)
+    ensure_challenge_layout(target, metadata)
+    remember_active_challenge(base, target)
+    if target.resolve() != base.resolve():
+        remember_active_challenge(target, target)
+    return target, metadata, reason
+
+
+def resolve_challenge_dir(session: Any, base_dir: str | Path | None = None) -> Path:
+    """Find the challenge directory later /ctf commands should operate on."""
+    if base_dir is None:
+        base_dir = getattr(session, "cwd", "") or "."
+    base = Path(base_dir).expanduser()
+    remembered = getattr(session, "ctf_challenge_dir", "") if session is not None else ""
+    if remembered:
+        candidate = Path(remembered).expanduser()
+        if candidate.is_dir() and is_challenge_workspace(candidate):
+            try:
+                resolved = candidate.resolve()
+                base_resolved = base.resolve()
+            except OSError:
+                resolved = candidate
+                base_resolved = base
+            if resolved == base_resolved or base_resolved in resolved.parents:
+                return candidate
+    if is_challenge_workspace(base):
+        return base
+    active = active_challenge_for(base)
+    if active is not None:
+        return active
+    if base.is_dir():
+        try:
+            children = [
+                child
+                for child in base.iterdir()
+                if child.is_dir()
+                and not child.name.startswith(".")
+                and _is_within(child, base)
+                and is_challenge_workspace(child)
+            ]
+        except OSError:
+            children = []
+        if len(children) == 1:
+            return children[0]
+        if len(children) > 1:
+            return max(children, key=lambda child: (child / CTF_METADATA_FILENAME).stat().st_mtime if (child / CTF_METADATA_FILENAME).exists() else child.stat().st_mtime)
+    return base
+
+
+def challenge_write_target(cwd: str | Path, path: str) -> Path | None:
+    """Map a challenge-layout relative path to the active challenge directory."""
+    raw = str(path or "")
+    if not raw or Path(raw).is_absolute() or raw.startswith("~"):
+        return None
+    normalized = raw[2:] if raw.startswith("./") else raw
+    parts = Path(normalized).parts
+    if not parts or ".." in parts:
+        return None
+    layout_hit = normalized in {
+        CTF_README_FILENAME,
+        CTF_MEMORY_FILENAME,
+        CTF_WRITEUP_FILENAME,
+    } or parts[0] in CTF_LAYOUT_DIRS
+    if not layout_hit:
+        return None
+    base = Path(cwd).expanduser()
+    challenge = resolve_challenge_dir(None, base)
+    if not is_challenge_workspace(challenge):
+        return None
+    try:
+        return resolve_within_challenge(challenge, normalized)
+    except ValueError:
+        return None
+
+
+def challenge_write_target_or_none(cwd: str | Path, path: str) -> Path | None:
+    """Best-effort challenge_write_target: any failure means no redirect."""
+    try:
+        return challenge_write_target(cwd, path)
+    except Exception:
+        return None
+
+
+def resolve_within_challenge(challenge: Path, relative: str) -> Path:
+    root = challenge.expanduser().resolve()
+    resolved = (root / relative).resolve()
+    resolved.relative_to(root)
+    return resolved

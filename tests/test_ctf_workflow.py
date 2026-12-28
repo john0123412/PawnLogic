@@ -230,7 +230,9 @@ def test_ctf_command_writes_workspace_metadata(tmp_path):
         sink=sink,
     )))
 
-    data = json.loads((tmp_path / "ctf.json").read_text(encoding="utf-8"))
+    challenge = tmp_path / "pwn-heap-warmup"  # explicit name gets the type prefix
+    assert not (tmp_path / "ctf.json").exists()
+    data = json.loads((challenge / "ctf.json").read_text(encoding="utf-8"))
     assert data["challenge_name"] == "heap warmup"
     assert data["category"] == "pwn"
     assert data["source"] == "local"
