@@ -2,7 +2,7 @@
 
 # PawnLogic
 
-面向 CTF 比赛的终端 AI agent。连接你自己的模型接口，在本机执行命令和 CTF 工具，用来分析题目、推进解题过程，并整理 writeup。当前公开发布版本是 **0.4.9**。
+面向 CTF 比赛与授权渗透测试的终端 AI agent。连接你自己的模型接口，在本机执行命令和安全工具，用来分析题目与目标、推进解题与测试过程，并整理 writeup 与测试发现。当前公开发布版本是 **0.4.9**。
 
 ## 安装
 
@@ -37,6 +37,7 @@ pawn
 pawn                                  # 交互式终端界面
 pawn --eval "分析当前目录里的题目文件"   # 执行一次后退出
 pawn --continue                       # 继续最近的会话
+pawn --mode pentest                   # 本次运行以 pentest 模式启动
 ```
 
 常用命令：
@@ -45,6 +46,8 @@ pawn --continue                       # 继续最近的会话
 /provider add                  # 添加 OpenAI / Anthropic / Responses 接口
 /model <alias>                 # 切换模型
 /permission <strict|ctf|auto>  # 切换命令权限模式（默认 ctf）
+/mode [name|list]              # 查看/切换模式预设（ctf/pentest）
+/mode debug|user               # 切换输出详细程度
 /ctf init [name]               # 新建题目目录（题目名可省略）
 /ctf solved [flag]             # 记录已确认的 flag
 /ctf writeup                   # 导出 writeup 草稿
@@ -52,9 +55,18 @@ pawn --continue                       # 继续最近的会话
 /help                          # 查看全部命令
 ```
 
+## 模式
+
+PawnLogic 内置两种模式预设。模式预设打包了可见的 skill 包、默认命令权限模式、提示词指引与工作区布局约定。切换模式会把权限重置为预设默认值（`auto` 权限不会跨模式保留），并把选择持久化到 `~/.pawnlogic/mode.json`。
+
+- `ctf`（默认）：CTF skill 包，权限默认 `ctf`，每道题一个目录（`/ctf init`），目标授权走 `PAWNLOGIC_CTF_TARGETS`。
+- `pentest`：渗透测试 skill 包，权限默认 `strict`，每个项目一个 engagement 目录（`scope.md`、`targets.md`、`evidence/`、`notes.md`、`report/`），只在授权范围内工作。
+
+用 `/mode pentest` 或 `/mode ctf` 切换，`/mode list` 查看预设，`pawn --mode pentest` 单次启动，或设置 `PAWNLOGIC_MODE`。解析顺序为 `--mode` > `PAWNLOGIC_MODE` > 持久化选择 > `ctf`。可在 `~/.pawnlogic/modes/<name>.json` 新增自定义预设或覆盖内置预设。你自行安装的 skill 包在所有模式下都可用；用 `/skills` 禁用的包保持禁用。
+
 ## 说明
 
-请只在 CTF 比赛，以及你有权测试的靶场或题目环境中使用。PawnLogic 会以你的用户权限执行真实命令，不是安全沙箱。
+请只在 CTF 比赛、你有权测试的靶场，以及你获得授权的渗透测试中使用。PawnLogic 会以你的用户权限执行真实命令，不是安全沙箱。
 
 ## 文档
 

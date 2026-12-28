@@ -10,8 +10,8 @@ def test_transcript_runner_covers_core_cli_commands(tmp_path):
     result = run_transcript(
         [
             "/help",
-            "/mode",
-            "/mode",
+            "/mode debug",
+            "/mode user",
             "/provider list",
             "/model",
             "/exit",
@@ -22,8 +22,8 @@ def test_transcript_runner_covers_core_cli_commands(tmp_path):
     assert result.exit_requested is True
     assert result.commands == [
         "/help",
-        "/mode",
-        "/mode",
+        "/mode debug",
+        "/mode user",
         "/provider list",
         "/model",
         "/exit",

@@ -27,6 +27,12 @@ from .security import (
 )
 from .sandbox import SANDBOX_LANGS, BROWSER_CONFIG, USER_AGENTS
 from .phases import AGENT_PHASES
+from .modes import (
+    BUILTIN_MODE_PROFILES, DEFAULT_MODE, SHARED_SKILL_PACKS,
+    ModeConfigError, ModeProfile, available_mode_names,
+    current_mode_name, current_mode_profile, get_mode_profile,
+    initialize_mode, load_mode_profiles, switch_mode,
+)
 from .paths import (
     VERSION, PAWNLOGIC_HOME, SESSIONS_DIR, DB_PATH, GLOBAL_SKILLS_PATH,
     SKILLS_DIR, SKILLS_ENABLED_PATH, LOG_DIR, WORKSPACE_DIR, WORKSPACE_ROOT,
@@ -51,6 +57,10 @@ __all__ = [
     "smart_truncate", "user_friendly_error", "scrub_sensitive_env",
     "SANDBOX_LANGS", "BROWSER_CONFIG", "USER_AGENTS",
     "AGENT_PHASES",
+    "BUILTIN_MODE_PROFILES", "DEFAULT_MODE", "SHARED_SKILL_PACKS",
+    "ModeConfigError", "ModeProfile", "available_mode_names",
+    "current_mode_name", "current_mode_profile", "get_mode_profile",
+    "initialize_mode", "load_mode_profiles", "switch_mode",
     "VERSION", "PAWNLOGIC_HOME", "SESSIONS_DIR", "DB_PATH", "GLOBAL_SKILLS_PATH",
     "SKILLS_DIR", "SKILLS_ENABLED_PATH", "LOG_DIR", "WORKSPACE_DIR", "WORKSPACE_ROOT",
     "DYNAMIC_CONFIG", "USER_MODE", "QUIET_MODE",

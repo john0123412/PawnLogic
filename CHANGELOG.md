@@ -7,13 +7,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- Mode profiles: `ctf` (default) and `pentest` presets bundle the visible
+  skill packs, default shell permission mode (`ctf` / `strict`), prompt
+  guidance, workspace layout, and preferred phases. Switch with
+  `/mode <name>`, list with `/mode list`, start one run with
+  `pawn --mode <name>`, or set `PAWNLOGIC_MODE`; resolution order is
+  `--mode` > `PAWNLOGIC_MODE` > persisted `~/.pawnlogic/mode.json` >
+  `ctf`. Custom presets and built-in overrides live in
+  `~/.pawnlogic/modes/<name>.json`. Switching resets permission to the
+  preset default, so `auto` never carries across a switch; the historical
+  output toggle is now `/mode debug` / `/mode user` (bare `/mode` shows
+  the active profile). The penetration-testing skill packs return as the
+  `pentest` mode asset set, export-ignored from release archives as
+  before; shared packs stay visible in both modes and user-installed
+  packs stay available in every mode.
+
 ### Breaking
-- The public project is now CTF-focused. 41 non-CTF skill packs were removed
-  from `skills/` (only the `ctf_*` packs and small CTF helpers remain), the
-  maintainer plans and notes under `docs/plans/`, `docs/agents/`, and
+- The maintainer plans and notes under `docs/plans/`, `docs/agents/`, and
   `docs/runbooks/` moved out of the repository, and both READMEs were
-  shortened to match. Source-checkout users lose the removed packs on
-  `git pull`; pip installs never bundled them and are unaffected.
+  shortened around the CTF-first default mode.
 - Bundled preset providers and model aliases were removed. Configure your
   own endpoint with `/provider add` using one of the three supported API
   formats (OpenAI Chat Completions, Anthropic Messages, OpenAI Responses).

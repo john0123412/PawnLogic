@@ -540,7 +540,7 @@ def test_slash_mode(spawn_pawnlogic):
     child = spawn_pawnlogic
     try:
         _wait_for_prompt(child)
-        child.sendline("/mode")
+        child.sendline("/mode debug")
         child.expect(["Debug mode enabled", "User-friendly mode enabled"], timeout=10)
     except (pexpect.TIMEOUT, pexpect.EOF) as e:
         print(f"\n=== OUTPUT ===\n{child.before}")

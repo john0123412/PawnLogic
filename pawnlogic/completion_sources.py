@@ -47,6 +47,7 @@ def merge_completion_sources(
     command_provider: Callable[[], Iterable[str]] | None = None,
     model_provider: Callable[[], Mapping[str, Mapping[str, Any]]] | None = None,
     extension_provider: Callable[[], Mapping[str, str]] | None = None,
+    mode_provider: Callable[[], Mapping[str, str]] | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """Return fresh completion words without mutating the static inputs."""
     words = list(base_words)
@@ -90,6 +91,17 @@ def merge_completion_sources(
                     words.append(word)
                 meta[word] = str(description or "")
 
+    if mode_provider is not None:
+        try:
+            modes = mode_provider()
+        except Exception:
+            modes = {}
+        for name, description in modes.items():
+            word = f"/mode {name}"
+            if word not in meta:
+                words.append(word)
+            meta[word] = str(description or "")
+
     return words, meta
 
 
@@ -98,6 +110,16 @@ def pawn_fuzzy_match(query: str, candidate: str) -> tuple[bool, list[int]]:
     from core.commands import pawn_fuzzy_match as registry_fuzzy_match
 
     return registry_fuzzy_match(query, candidate)
+
+
+def mode_completion_items() -> dict[str, str]:
+    """Return mode profile names with descriptions for /mode completion."""
+    from config.modes import load_mode_profiles
+
+    return {
+        name: profile.description
+        for name, profile in sorted(load_mode_profiles().items())
+    }
 
 
 def builtin_command_completion_words() -> list[str]:

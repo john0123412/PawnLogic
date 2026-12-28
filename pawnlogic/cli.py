@@ -22,6 +22,7 @@ from pawnlogic.completion_sources import (
     builtin_command_completion_words as _builtin_command_completion_words,
     matching_command_words as _matching_command_words,
     merge_completion_sources,
+    mode_completion_items as _mode_completion_items,
     pawn_fuzzy_match as _pawn_fuzzy_match,
     readline_command_candidates as _readline_command_candidates,
 )
@@ -287,7 +288,7 @@ HELP_TEXT = f"""
 {c(BOLD+CYAN, f"PawnLogic {VERSION} — Commands")}
 
 {c(BOLD, "Conversation")}
-  {c(YELLOW, "/mode")}            Toggle user-friendly/debug output
+  {c(YELLOW, "/mode [name|list]")}  Show/switch mode profile (ctf/pentest); /mode debug|user for output
   {c(YELLOW, "/model [alias]")}   Switch model; only active providers with keys are shown
   {c(YELLOW, "/clear")}           Clear context while keeping pinned messages
   {c(YELLOW, "/context")}         Show context size and token estimate
@@ -558,12 +559,14 @@ class PawnCompleter(Completer):
         dynamic_command_provider=None,
         dynamic_model_provider=None,
         dynamic_extension_provider=None,
+        dynamic_mode_provider=None,
     ):
         self.words    = words
         self.meta_dict = meta_dict or {}
         self.dynamic_command_provider = dynamic_command_provider
         self.dynamic_model_provider = dynamic_model_provider
         self.dynamic_extension_provider = dynamic_extension_provider
+        self.dynamic_mode_provider = dynamic_mode_provider
 
     def _completion_words(self) -> tuple[list[str], dict[str, str]]:
         return merge_completion_sources(
@@ -572,6 +575,7 @@ class PawnCompleter(Completer):
             command_provider=self.dynamic_command_provider,
             model_provider=self.dynamic_model_provider,
             extension_provider=self.dynamic_extension_provider,
+            mode_provider=self.dynamic_mode_provider,
         )
 
     def get_completions(self, document, complete_event):
@@ -826,6 +830,16 @@ async def _main_impl():
         help="Show detailed logs, tool calls, parser diagnostics, and reasoning streams.",
     )
     parser.add_argument(
+        "--mode",
+        metavar="NAME",
+        default=None,
+        help=(
+            "Start in a mode profile (ctf or pentest; user profiles under "
+            "~/.pawnlogic/modes/). Overrides PAWNLOGIC_MODE and the "
+            "persisted mode for this run; use /mode <name> to persist."
+        ),
+    )
+    parser.add_argument(
         "--model", "-m",
         metavar="ALIAS",
         default=None,
@@ -848,6 +862,15 @@ async def _main_impl():
     )
     args = parse_cli_arguments(parser)
     set_output_mode(debug_mode=bool(args.debug), quiet_mode=False)
+
+    # Mode profile resolution: --mode > PAWNLOGIC_MODE > persisted > ctf.
+    from config.modes import startup_mode
+
+    _mode_profile = startup_mode(
+        args.mode,
+        json_output=args.json,
+        print_error=lambda msg: print(c(RED, f"  \u2717 {msg}")),
+    )
 
     # Output sink stage-2 integration point. Select human or JSON output and
     # register the process-level singleton for dispatch() fallback injection.
@@ -964,6 +987,15 @@ async def _main_impl():
     if first_run_model_alias and first_run_model_alias in MODELS:
         session.model_alias = first_run_model_alias
 
+    # Mode-preferred model alias applies only when the user configured
+    # that alias and did not pass --model explicitly.
+    if not args.model:
+        from config.modes import preferred_configured_alias
+
+        _preferred_alias = preferred_configured_alias(_mode_profile, MODELS)
+        if _preferred_alias is not None:
+            session.model_alias = _preferred_alias
+
     # Apply --model startup flag
     if args.model:
         if args.model in MODELS:
@@ -1067,7 +1099,7 @@ async def _main_impl():
     from config.tiers import effort_alias_hint
 
     _cmd_meta = {
-        "/mode":          "Toggle user-friendly/debug output",
+        "/mode":          "Show/switch mode profile (/mode ctf|pentest|list, /mode debug|user)",
         "/model":         "Switch AI model (/model <alias>)",
         "/permission":    "Show or set shell permission mode (strict|ctf|auto)",
         "/clear":         "Clear context while keeping pinned messages",
@@ -1196,6 +1228,17 @@ async def _main_impl():
         _w = f"/extension {_sub}"
         _all_words.append(_w)
         _all_meta[_w] = _desc
+    # Mode profile subcommands (user profiles complete dynamically).
+    for _sub, _desc in [
+        ("ctf",    "Switch to the ctf mode profile"),
+        ("pentest", "Switch to the pentest mode profile"),
+        ("list",   "List mode profiles"),
+        ("debug",  "Enable debug output"),
+        ("user",   "Enable user-friendly output"),
+    ]:
+        _w = f"/mode {_sub}"
+        _all_words.append(_w)
+        _all_meta[_w] = _desc
     # Provider subcommands.
     for _sub, _desc in [
         ("list",   "List all provider status"),
@@ -1229,6 +1272,7 @@ async def _main_impl():
             dynamic_command_provider=_builtin_command_completion_words,
             dynamic_model_provider=_visible_models,
             dynamic_extension_provider=_EXTENSION_HOST.completion_items,
+            dynamic_mode_provider=_mode_completion_items,
         )
 
         try:

@@ -2,7 +2,7 @@
 
 # PawnLogic
 
-A terminal AI agent for CTF competitions. It connects to your own model endpoint, runs local commands and CTF tools, helps analyze challenges, drives the solve workflow, and drafts writeups. The current public release is **0.4.9**.
+A terminal AI agent for CTF competitions and authorized penetration testing. It connects to your own model endpoint, runs local commands and security tools, helps analyze challenges and targets, drives the solve and testing workflows, and drafts writeups and findings. The current public release is **0.4.9**.
 
 ## Install
 
@@ -37,6 +37,7 @@ First run opens provider setup. No preset providers or model aliases are bundled
 pawn                                         # interactive terminal UI
 pawn --eval "Inspect the challenge files"    # single-shot run
 pawn --continue                              # resume the latest session
+pawn --mode pentest                          # start in pentest mode for this run
 ```
 
 Common commands:
@@ -45,6 +46,8 @@ Common commands:
 /provider add            # add an OpenAI / Anthropic / Responses endpoint
 /model <alias>           # switch model
 /permission <strict|ctf|auto>  # set shell permission mode (default: ctf)
+/mode [name|list]        # show/switch mode profile (ctf/pentest)
+/mode debug|user         # switch output verbosity
 /ctf init [name]       # create a challenge directory (name optional)
 /ctf solved [flag]       # record a confirmed flag
 /ctf writeup             # export a writeup draft
@@ -52,9 +55,18 @@ Common commands:
 /help                    # list all commands
 ```
 
+## Modes
+
+PawnLogic ships two mode profiles. A mode preset bundles the visible skill packs, the default shell permission mode, prompt guidance, and the workspace layout convention. Switching modes resets permission to the preset default (an `auto` permission never carries across a switch) and persists the choice in `~/.pawnlogic/mode.json`.
+
+- `ctf` (default): CTF skill packs, permission default `ctf`, one directory per challenge (`/ctf init`), target authorization through `PAWNLOGIC_CTF_TARGETS`.
+- `pentest`: penetration-testing skill packs, permission default `strict`, one engagement directory (`scope.md`, `targets.md`, `evidence/`, `notes.md`, `report/`), work only inside the authorized scope.
+
+Switch with `/mode pentest` or `/mode ctf`, list presets with `/mode list`, start a single run with `pawn --mode pentest`, or set `PAWNLOGIC_MODE`. Resolution order is `--mode` > `PAWNLOGIC_MODE` > persisted choice > `ctf`. Custom presets can be added or built-ins overridden with JSON files in `~/.pawnlogic/modes/<name>.json`. Skill packs you install yourself stay available in every mode; packs you disabled with `/skills` stay disabled.
+
 ## Scope
 
-Use PawnLogic only for CTF competitions and authorized labs or challenge environments. It executes real commands with your user permissions and is not a security sandbox.
+Use PawnLogic only for CTF competitions, authorized labs, and penetration tests you are authorized to perform. It executes real commands with your user permissions and is not a security sandbox.
 
 ## Documentation
 
