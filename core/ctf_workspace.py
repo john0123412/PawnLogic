@@ -949,6 +949,14 @@ def challenge_write_target(cwd: str | Path, path: str) -> Path | None:
         return None
 
 
+def challenge_write_target_or_none(cwd: str | Path, path: str) -> Path | None:
+    """Best-effort challenge_write_target: any failure means no redirect."""
+    try:
+        return challenge_write_target(cwd, path)
+    except Exception:
+        return None
+
+
 def resolve_within_challenge(challenge: Path, relative: str) -> Path:
     root = challenge.expanduser().resolve()
     resolved = (root / relative).resolve()
