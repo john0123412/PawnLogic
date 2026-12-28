@@ -148,7 +148,8 @@ def test_a_hand_edited_value_that_is_not_false_leaves_the_protocol_on(resolver_t
     assert plan_protocol.plan_protocol_enabled("quiet-chat") is True
 
 
-def test_a_built_in_provider_can_never_be_switched_off(resolver_tables):
+def test_a_built_in_provider_can_never_be_switched_off(resolver_tables, monkeypatch):
+    monkeypatch.setattr(plan_protocol.provider_config, "BUILTIN_PROVIDER_NAMES", {"deepseek", "openai", "anthropic"})
     """A stray key on a built-in entry must not change a built-in's prompt."""
     providers, _models = resolver_tables
     for builtin in ("deepseek", "openai"):
@@ -209,7 +210,7 @@ def test_set_provider_plan_protocol_refuses_builtins_without_the_command_layer(t
     assert path.read_text(encoding="utf-8") == before
 
     reloaded = _reload_in_fresh_process(home)
-    assert reloaded["providers"] == ["anthropic", "deepseek", "openai", "relay"]
+    assert reloaded["providers"] == ["relay"]
     assert "relay-chat" in reloaded["models"]
     assert reloaded["relay_active"] is True
 
@@ -247,6 +248,8 @@ def test_set_provider_plan_protocol_never_mints_a_partial_entry(tmp_path, monkey
 
 
 def test_set_provider_plan_protocol_refuses_a_complete_shadow_entry(tmp_path, monkeypatch):
+    monkeypatch.setattr(_live_provider_config(), "BUILTIN_PROVIDER_NAMES", {"deepseek", "openai", "anthropic"})
+    monkeypatch.setattr(plan_protocol.provider_config, "BUILTIN_PROVIDER_NAMES", {"deepseek", "openai", "anthropic"})
     """A built-in name stays refused even when a complete entry exists for it.
 
     The loader skips any provider whose name is a built-in, so writing the flag
@@ -306,7 +309,7 @@ def test_plan_protocol_persists_on_a_complete_custom_entry_and_survives_a_restar
     reloaded = _reload_in_fresh_process(home)
     # The file still loads whole -- the key is not what the validator objects to --
     # and the setting is what a restarted process resolves.
-    assert reloaded["providers"] == ["anthropic", "deepseek", "openai", "relay"]
+    assert reloaded["providers"] == ["relay"]
     assert "relay-chat" in reloaded["models"]
     assert reloaded["relay_active"] is True
     assert reloaded["relay_plan"] is False
@@ -413,7 +416,8 @@ def test_provider_plan_without_a_state_reports_and_does_not_write(provider_file,
     assert "are not asked for a <plan>" in off_report and "asked for a <plan> before" not in off_report
 
 
-def test_provider_plan_on_a_builtin_is_refused_and_preserves_the_config_file(provider_file, capsys):
+def test_provider_plan_on_a_builtin_is_refused_and_preserves_the_config_file(provider_file, capsys, monkeypatch):
+    monkeypatch.setattr(_live_provider_config(), "BUILTIN_PROVIDER_NAMES", {"deepseek", "openai", "anthropic"})
     before = provider_file.read_text(encoding="utf-8")
 
     _slash("/provider plan openai off")
@@ -424,7 +428,8 @@ def test_provider_plan_on_a_builtin_is_refused_and_preserves_the_config_file(pro
     assert provider_file.read_text(encoding="utf-8") == before
 
 
-def test_provider_plan_report_for_a_builtin_is_read_only(provider_file, capsys):
+def test_provider_plan_report_for_a_builtin_is_read_only(provider_file, capsys, monkeypatch):
+    monkeypatch.setattr(_live_provider_config(), "BUILTIN_PROVIDER_NAMES", {"deepseek", "openai", "anthropic"})
     before = provider_file.read_text(encoding="utf-8")
 
     _slash("/provider plan deepseek")

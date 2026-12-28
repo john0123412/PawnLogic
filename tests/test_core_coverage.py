@@ -142,7 +142,9 @@ def test_persistence_save_load_restores_session(isolated_memory, monkeypatch, tm
     _drop_project_modules("core.persistence", force=True)
     from core import persistence
 
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
+    monkeypatch.setitem(persistence.PROVIDERS, "p1", {"base_url": "https://api.example.com/v1/chat/completions", "api_key_env": "P1_API_KEY", "api_format": "openai", "active": True})
+    monkeypatch.setitem(persistence.MODELS, "ds-v4-flash", {"id": "m1", "provider": "p1", "desc": "test", "color": "", "vision": False})
+    monkeypatch.setenv("P1_API_KEY", "sk-test")
     monkeypatch.setattr(persistence, "init_db", isolated_memory.init_db)
 
     source = FakeSession(
@@ -549,6 +551,7 @@ def test_api_client_sse_sanitizer_and_circuit_breaker(monkeypatch):
     assert "_pinned" not in stripped[0]
     assert "reasoning_content" in raw_messages[0]
 
+    monkeypatch.setitem(api_client.MODELS, "ds-v4-flash", {"id": "m1", "provider": "p1", "reasoning": True})
     kept = api_client._sanitize_messages_for_model(raw_messages, "ds-v4-flash")
     assert kept[0]["reasoning_content"] == "keep only for reasoning models"
 

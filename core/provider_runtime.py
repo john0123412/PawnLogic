@@ -58,7 +58,7 @@ from core.provider_discovery import (
 
 PAWNLOGIC_DIR = PAWNLOGIC_HOME
 ENV_PATH = PAWNLOGIC_DIR / ".env"
-ALWAYS_ACTIVE = {"deepseek"}
+ALWAYS_ACTIVE: set[str] = set()
 _WARNED_HTTP_PROVIDER_URLS: set[str] = set()
 load_custom_providers = init_providers
 
@@ -232,7 +232,7 @@ def set_active(provider_name: str, active: bool) -> tuple[bool, str]:
     if provider_name not in PROVIDERS:
         return False, f"Provider not found: {provider_name}"
     if provider_name in ALWAYS_ACTIVE and not active:
-        return False, "DeepSeek is always active."
+        return False, "This provider is always active."
     if not provider_config.set_provider_active(provider_name, active):
         return False, f"Failed to update provider active state: {provider_name}"
     init_providers(force=True)
@@ -242,7 +242,7 @@ def set_active(provider_name: str, active: bool) -> tuple[bool, str]:
 
 def delete_custom_provider(provider_name: str) -> tuple[bool, str]:
     """Remove a custom provider from persistence and live registries."""
-    if provider_name in ALWAYS_ACTIVE or provider_name not in PROVIDERS:
+    if provider_name not in PROVIDERS:
         return False, f"Provider cannot be removed: {provider_name}"
     try:
         if not provider_config.remove_custom_provider(provider_name):

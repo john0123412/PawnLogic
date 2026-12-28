@@ -13,7 +13,7 @@ import threading
 import time
 from contextlib import suppress
 from datetime import datetime
-from config import DEFAULT_MODEL, MODELS, PROVIDERS
+from config import DEFAULT_MODEL, MODELS, PROVIDERS, default_model_alias
 from config.tiers import infer_effort_level
 from core.api_client import call_once
 from core.state import dynamic_config_snapshot
@@ -714,14 +714,14 @@ def session_load(session, query: str) -> str:
             print(c(YELLOW,
                 f"  ⚠ API key for session model '{loaded_alias}' is not configured; "
                 f"falling back to default model '{DEFAULT_MODEL}'"))
-            session.model_alias = DEFAULT_MODEL
+            session.model_alias = default_model_alias() or DEFAULT_MODEL
         else:
             session.model_alias = loaded_alias
     else:
         print(c(YELLOW,
             f"  ⚠ Model alias '{loaded_alias}' from the session is no longer valid; "
             f"falling back to default model '{DEFAULT_MODEL}'"))
-        session.model_alias = DEFAULT_MODEL
+        session.model_alias = default_model_alias() or DEFAULT_MODEL
 
     session.cwd = str(snapshot.runtime.get("cwd", ""))
     session.workspace_dir = str(snapshot.runtime.get("workspace_dir", "")) or stable_workspace_dir(sid)

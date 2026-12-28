@@ -24,6 +24,47 @@ def _providers():
     return sys.modules["config.providers"]
 
 
+
+@pytest.fixture(autouse=True)
+def _seed_test_models(monkeypatch):
+    providers = _providers()
+    effort_gpt6 = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}
+    effort_gpt6_luna = {"off": "none", **effort_gpt6}
+    monkeypatch.setattr(providers, "_providers_initialized", True)
+    monkeypatch.setitem(providers.PROVIDERS, "openai", {
+        "base_url": "https://api.openai.com/v1/chat/completions",
+        "api_key_env": "OPENAI_API_KEY",
+        "label": "OpenAI",
+        "api_format": "openai",
+        "active": True,
+    })
+    for alias, eff in (
+        ("gpt-6-astra", effort_gpt6),
+        ("gpt-6.1-sol", effort_gpt6),
+        ("gpt-6-luna", effort_gpt6_luna),
+    ):
+        monkeypatch.setitem(providers.MODELS, alias, {
+            "id": alias,
+            "provider": "openai",
+            "api_format": "responses",
+            "desc": "test",
+            "color": "",
+            "vision": True,
+            "reasoning": False,
+            "effort": eff,
+        })
+    import core.api_payloads as _ap
+    monkeypatch.setattr(_ap, "MODELS", providers.MODELS)
+    for alias in ("gpt-5.5", "gpt-5.4-mini", "o3"):
+        monkeypatch.setitem(providers.MODELS, alias, {
+            "id": alias,
+            "provider": "openai",
+            "desc": "test",
+            "color": "",
+            "vision": True,
+            "reasoning": False,
+        })
+
 @pytest.fixture
 def restore_dynamic_config():
     from core.state import runtime_config

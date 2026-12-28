@@ -102,11 +102,6 @@ except ImportError:
 # Key wizard
 # ════════════════════════════════════════════════════════
 
-# Built-in providers the wizard offers, in menu order.  Custom endpoints are
-# configured through ``/provider add``; offering a key for a provider that
-# does not exist only reports success while ``/model`` stays empty.
-_WIZARD_PROVIDER_ORDER = ("deepseek", "openai", "anthropic")
-
 _KEY_URLS = {
     "DEEPSEEK_API_KEY":  "https://platform.deepseek.com/api_keys",
     "OPENAI_API_KEY":    "https://platform.openai.com/api-keys",
@@ -123,8 +118,7 @@ def _wizard_providers() -> list[tuple[str, str, str, str, str]]:
     providers = provider_config.provider_snapshot()
     models = provider_config.model_snapshot()
     rows = []
-    for name in _WIZARD_PROVIDER_ORDER:
-        cfg = providers.get(name)
+    for name, cfg in providers.items():
         if not cfg or not cfg.get("api_key_env"):
             continue
         aliases = [a for a, m in models.items() if m.get("provider") == name]
@@ -162,6 +156,10 @@ Select providers to configure. You can run this multiple times:
 """)
 
     wizard_rows = _wizard_providers()
+    if not wizard_rows:
+        _print(c(YELLOW, "  No providers are configured yet."))
+        _print(c(GRAY, "  Run /provider add to configure an OpenAI, Anthropic, or Responses endpoint.\n"))
+        return False
     for num, _name, env_var, label, hint in wizard_rows:
         already = ""
         if os.environ.get(env_var):
@@ -651,10 +649,6 @@ async def _provider_fetch(
     came from the interactive REPL; it lets the model multi-select run inside
     the running Application instead of building a second one (ADR 0010).
     """
-    _BUILTIN = {"deepseek", "openai", "anthropic"}
-    if alias in _BUILTIN:
-        _print(c(RED, f"  ✗ Refusing to modify built-in provider '{alias}'."))
-        return
 
     prov = PROVIDERS.get(alias)
     if not prov:

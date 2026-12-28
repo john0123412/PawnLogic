@@ -634,7 +634,8 @@ async def cmd_think(ctx: CommandContext) -> None:
         return
     # Single trigger: switch to a reasoning worker for this request when possible.
     _think_alias = None
-    for _candidate in ("ds-v4-pro", "ds-v4-flash"):
+    from config import MODELS as _MODELS
+    for _candidate in list(_MODELS.keys()):
         _ok, _ = validate_api_key(_candidate)
         if _ok:
             _think_alias = _candidate

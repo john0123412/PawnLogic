@@ -416,7 +416,7 @@ def stream_request(
     api_key   = cfg["api_key"]
     api_fmt   = cfg["api_format"]
     api_auth  = cfg.get("auth", "auto")
-    model_id  = MODELS.get(model_alias, MODELS[DEFAULT_MODEL])["id"]
+    model_id  = (MODELS.get(model_alias) or (MODELS.get(DEFAULT_MODEL) if DEFAULT_MODEL else None) or {"id": model_alias})["id"]
     provider  = base_url   # Use base_url as the circuit-breaker key.
     _max_tok  = max_tokens or DYNAMIC_CONFIG["max_tokens"]
 
@@ -661,7 +661,7 @@ def call_once(
     api_key   = cfg["api_key"]
     api_fmt   = cfg["api_format"]
     api_auth  = cfg.get("auth", "auto")
-    model_id  = MODELS.get(model_alias, MODELS[DEFAULT_MODEL])["id"]
+    model_id  = (MODELS.get(model_alias) or (MODELS.get(DEFAULT_MODEL) if DEFAULT_MODEL else None) or {"id": model_alias})["id"]
 
     if vision_payload_override:
         payload = vision_payload_override

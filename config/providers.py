@@ -19,222 +19,28 @@ from core.provider_formats import (
 
 from .paths import PAWNLOGIC_HOME
 
-PROVIDERS: dict[str, dict] = {
-    "deepseek": {
-        "base_url":    "https://api.deepseek.com/v1/chat/completions",
-        "api_key_env": "DEEPSEEK_API_KEY",
-        "label":       "DeepSeek",
-        "api_format":  "openai",
-    },
-    "openai": {
-        "base_url":    "https://api.openai.com/v1/chat/completions",
-        "api_key_env": "OPENAI_API_KEY",
-        "label":       "OpenAI",
-        "api_format":  "openai",
-    },
-    "anthropic": {
-        "base_url":    "https://api.anthropic.com/v1/messages",
-        "api_key_env": "ANTHROPIC_API_KEY",
-        "label":       "Anthropic (Claude)",
-        "api_format":  "anthropic",
-    },
-}
+# No built-in preset providers or model aliases.
+# Users configure their own providers via first-run setup or `/provider add`
+# using one of the three supported API formats:
+#   - openai    (OpenAI Chat Completions: /chat/completions)
+#   - anthropic (Anthropic Messages: /messages)
+#   - responses (OpenAI Responses: /responses)
+PROVIDERS: dict[str, dict] = {}
 
-# Per-model reasoning-effort capability, as a rung -> wire value map.
-#
-# A model that declares nothing here is NEVER sent `reasoning_effort`.  That
-# is the whole point of declaring per model rather than per provider: an
-# OpenAI-compatible relay that rejects the parameter must not be able to turn
-# a level change into a 400.  A rung missing from a model's map still works —
-# it applies the local runtime limits for that rung and simply sends nothing.
-#
-# DeepSeek documents that the API accepts the OpenAI-style level names and
-# maps them onto its own low/high/max efforts, so the names go out verbatim
-# rather than being compressed client-side into a guess.  Its mapping table
-# lists no ``none``: on the chat-completions format thinking is switched off
-# by a separate ``thinking`` field, so ``off`` stays a local-only rung here.
-_EFFORT_DEEPSEEK = {
-    "low": "low", "medium": "medium",
-    "high": "high", "xhigh": "xhigh", "max": "max",
-}
-# The GPT-5 family stops at `high`; it has no `xhigh` or `max` rung.
-_EFFORT_GPT5 = {
-    "off": "none", "low": "low", "medium": "medium", "high": "high",
-}
-# GPT-6 Astra and GPT-6.1 Sol take low..max and reject `none`; GPT-6 Luna
-# also takes `none`.
-_EFFORT_GPT6 = {
-    "low": "low", "medium": "medium", "high": "high",
-    "xhigh": "xhigh", "max": "max",
-}
-_EFFORT_GPT6_LUNA = {"off": "none", **_EFFORT_GPT6}
-# The o-series takes low/medium/high but has no `none`.
-_EFFORT_O_SERIES = {"low": "low", "medium": "medium", "high": "high"}
+MODELS: dict[str, dict] = {}
 
+DEFAULT_MODEL = ""
 
-MODELS: dict[str, dict] = {
-    "ds-v4-flash": {
-        "id":        "deepseek-flash",
-        "provider":  "deepseek",
-        "desc":      "DeepSeek V4.1 Flash - default model, fast and low-cost",
-        "color":     "\033[32m",
-        "vision":    False,
-        "reasoning": True,   # Returns reasoning_content and must be echoed back.
-        "effort":    _EFFORT_DEEPSEEK,
-    },
-    "ds-v4-pro": {
-        "id":        "deepseek-v4-pro",
-        "provider":  "deepseek",
-        "desc":      "DeepSeek V4 Pro (0813) - flagship reasoning model",
-        "color":     "\033[92m",
-        "vision":    False,
-        "reasoning": True,
-        "effort":    _EFFORT_DEEPSEEK,
-    },
-    # GPT-6 models support tool calling only on the Responses API (Luna on
-    # Chat Completions only at effort `none`), so they override the provider
-    # format; requests go to {base}/responses with the same OpenAI key.
-    "gpt-6-astra": {
-        "id":         "gpt-6-astra",
-        "provider":   "openai",
-        "api_format": "responses",
-        "desc":       "OpenAI GPT-6 Astra - flagship for complex reasoning and coding",
-        "color":      "\033[97m",
-        "vision":     True,
-        "reasoning":  False,
-        "effort":     _EFFORT_GPT6,
-    },
-    "gpt-6.1-sol": {
-        "id":         "gpt-6.1-sol",
-        "provider":   "openai",
-        "api_format": "responses",
-        "desc":       "OpenAI GPT-6.1 Sol - balance of intelligence and cost",
-        "color":      "\033[37m",
-        "vision":     True,
-        "reasoning":  False,
-        "effort":     _EFFORT_GPT6,
-    },
-    "gpt-6-luna": {
-        "id":         "gpt-6-luna",
-        "provider":   "openai",
-        "api_format": "responses",
-        "desc":       "OpenAI GPT-6 Luna - cost-sensitive, high-volume work",
-        "color":      "\033[36m",
-        "vision":     True,
-        "reasoning":  False,
-        "effort":     _EFFORT_GPT6_LUNA,
-    },
-    "gpt-5.5": {
-        "id":        "gpt-5.5",
-        "provider":  "openai",
-        "desc":      "OpenAI GPT-5.5 - complex reasoning and coding",
-        "color":     "\033[97m",
-        "vision":    True,
-        "reasoning": False,
-        "effort":    _EFFORT_GPT5,
-    },
-    "gpt-5.4": {
-        "id":        "gpt-5.4",
-        "provider":  "openai",
-        "desc":      "OpenAI GPT-5.4 - coding and professional work",
-        "color":     "\033[37m",
-        "vision":    True,
-        "reasoning": False,
-        "effort":    _EFFORT_GPT5,
-    },
-    "gpt-5.4-mini": {
-        "id":        "gpt-5.4-mini",
-        "provider":  "openai",
-        "desc":      "OpenAI GPT-5.4 Mini - low-latency and low-cost",
-        "color":     "\033[36m",
-        "vision":    True,
-        "reasoning": False,
-        "effort":    _EFFORT_GPT5,
-    },
-    "gpt-5.4-nano": {
-        "id":        "gpt-5.4-nano",
-        "provider":  "openai",
-        "desc":      "OpenAI GPT-5.4 Nano - lowest-cost; shuts down 2027-04-01",
-        "color":     "\033[90m",
-        "vision":    True,
-        "reasoning": False,
-        "effort":    _EFFORT_GPT5,
-    },
-    "gpt-4o": {
-        "id":        "gpt-4o",
-        "provider":  "openai",
-        "desc":      "OpenAI GPT-4o - vision and multimodal",
-        "color":     "\033[97m",
-        "vision":    True,
-        "reasoning": False,
-    },
-    "gpt-4.1": {
-        "id":        "gpt-4.1",
-        "provider":  "openai",
-        "desc":      "OpenAI GPT-4.1 - legacy; 2025-04-14 snapshot shuts down 2027-01-14",
-        "color":     "\033[37m",
-        "vision":    False,
-        "reasoning": False,
-    },
-    "o3": {
-        "id":        "o3",
-        "provider":  "openai",
-        "desc":      "OpenAI o3 - legacy; 2025-04-16 snapshot shuts down 2026-12-11",
-        "color":     "\033[96m",
-        "vision":    False,
-        "reasoning": False,  # OpenAI o-series reasoning is internalized.
-        "effort":    _EFFORT_O_SERIES,
-    },
-    "claude-fable": {
-        "id":        "claude-fable-5-1",
-        "provider":  "anthropic",
-        "desc":      "Claude Fable 5.1 - demanding reasoning, long-horizon agentic work",
-        "color":     "\033[95m",
-        "vision":    True,
-        "reasoning": False,
-    },
-    "claude-opus": {
-        "id":        "claude-opus-5-5",
-        "provider":  "anthropic",
-        "desc":      "Claude Opus 5.5 - long-running agentic coding and knowledge work",
-        "color":     "\033[95m",
-        "vision":    True,
-        "reasoning": False,
-    },
-    "claude-sonnet": {
-        "id":        "claude-sonnet-5-5",
-        "provider":  "anthropic",
-        "desc":      "Claude Sonnet 5.5 - best balance of speed and intelligence",
-        "color":     "\033[95m",
-        "vision":    True,
-        "reasoning": False,  # Anthropic format uses its own API path.
-    },
-    "claude-haiku": {
-        "id":        "claude-haiku-5-5",
-        "provider":  "anthropic",
-        "desc":      "Claude Haiku 5.5 - fastest, high-volume tasks",
-        "color":     "\033[35m",
-        "vision":    True,
-        "reasoning": False,
-    },
-}
+NAMING_MODEL_CHAIN: list = []
 
-DEFAULT_MODEL = "ds-v4-flash"
-
-NAMING_MODEL_CHAIN: list = [
-    "claude-haiku",
-    "ds-v4-flash",
-    "gpt-5.4-mini",
-]
-
-VISION_PRIORITY = ["gpt-5.5", "gpt-4o", "claude-sonnet"]
+VISION_PRIORITY: list[str] = []
 
 CUSTOM_PROVIDERS_PATH = PAWNLOGIC_HOME / "custom_providers.json"
 CUSTOM_MODEL_DESC = "Custom model"
 FETCHED_MODEL_DESC = "Dynamically fetched model"
 BUILTIN_PROVIDER_NAMES = set(PROVIDERS)
 BUILTIN_MODEL_ALIASES = set(MODELS)
-ALWAYS_ACTIVE_PROVIDERS = {"deepseek"}
+ALWAYS_ACTIVE_PROVIDERS: set[str] = set()
 NON_CHAT_MODEL_KEYWORDS = {
     "embedding",
     "embed",
@@ -350,7 +156,7 @@ def is_provider_active(name: str) -> bool:
 
 
 def set_provider_active(name: str, active: bool) -> bool:
-    """Persist a provider's active flag. DeepSeek stays active by design."""
+    """Persist a provider's active flag."""
     with _PROVIDER_STORE_LOCK:
         if name not in PROVIDERS:
             return False
@@ -735,38 +541,72 @@ def _model_endpoint(model: dict, prov: dict) -> tuple[str, str]:
     return _normalize_url(base, fmt), fmt
 
 
+def default_model_alias() -> str:
+    """Return the first active configured model alias, or empty string if none."""
+    _ensure_providers_initialized()
+    if DEFAULT_MODEL and DEFAULT_MODEL in MODELS:
+        return DEFAULT_MODEL
+    for alias, cfg in MODELS.items():
+        if is_provider_active(cfg.get("provider", "")):
+            return alias
+    return next(iter(MODELS), "")
+
+
+def _resolve_model_and_provider(model_alias: str) -> tuple[dict | None, dict | None]:
+    """Resolve (model_cfg, provider_cfg) without crashing when no providers are configured."""
+    _ensure_providers_initialized()
+    m = MODELS.get(model_alias)
+    if m is None and DEFAULT_MODEL:
+        m = MODELS.get(DEFAULT_MODEL)
+    if m is None and MODELS:
+        fallback_alias = default_model_alias()
+        m = MODELS.get(fallback_alias)
+    if m is None:
+        return None, None
+    prov = PROVIDERS.get(m.get("provider", ""))
+    if prov is None and PROVIDERS:
+        prov = next(iter(PROVIDERS.values()))
+    return m, prov
+
+
 def get_api_config(model_alias: str) -> tuple[str, str]:
     """Return (base_url, api_key). Keys are read from environment variables."""
-    _ensure_providers_initialized()
-    m    = MODELS.get(model_alias, MODELS[DEFAULT_MODEL])
-    prov = PROVIDERS.get(m["provider"], list(PROVIDERS.values())[0])
-    key  = os.getenv(prov["api_key_env"], "")
+    m, prov = _resolve_model_and_provider(model_alias)
+    if not m or not prov:
+        return "", ""
+    key = os.getenv(prov.get("api_key_env", ""), "")
     url, _ = _model_endpoint(m, prov)
     return url, key
 
 
 def get_api_format(model_alias: str) -> str:
     """Return the model's wire protocol: 'openai', 'anthropic' or 'responses'."""
-    _ensure_providers_initialized()
-    m    = MODELS.get(model_alias, MODELS[DEFAULT_MODEL])
-    prov = PROVIDERS.get(m["provider"], {})
+    m, prov = _resolve_model_and_provider(model_alias)
+    if not m or not prov:
+        return "openai"
     return _model_api_format(m, prov)
 
 
 def get_provider_auth(model_alias: str) -> str:
     """Return the model's auth scheme: 'auto', 'bearer', 'x_api_key' or 'both'."""
-    _ensure_providers_initialized()
-    m    = MODELS.get(model_alias, MODELS[DEFAULT_MODEL])
-    prov = PROVIDERS.get(m["provider"], {})
+    _, prov = _resolve_model_and_provider(model_alias)
+    if not prov:
+        return "auto"
     return prov.get("auth", "auto")
 
 
 def get_provider_config(model_alias: str) -> dict:
     """Return the full provider configuration dictionary."""
-    _ensure_providers_initialized()
-    m    = MODELS.get(model_alias, MODELS[DEFAULT_MODEL])
-    prov = PROVIDERS.get(m["provider"], list(PROVIDERS.values())[0])
-    key  = os.getenv(prov["api_key_env"], "")
+    m, prov = _resolve_model_and_provider(model_alias)
+    if not m or not prov:
+        return {
+            "base_url": "",
+            "api_key": "",
+            "api_format": "openai",
+            "auth": "auto",
+            "label": "",
+        }
+    key = os.getenv(prov.get("api_key_env", ""), "")
     url, fmt = _model_endpoint(m, prov)
     return {
         "base_url":   url,
@@ -779,11 +619,13 @@ def get_provider_config(model_alias: str) -> dict:
 
 def validate_api_key(model_alias: str) -> tuple[bool, str]:
     """Check whether the model's key is configured. Return (ok, missing_env_var)."""
-    _, key = get_api_config(model_alias)
+    m, prov = _resolve_model_and_provider(model_alias)
+    if not m or not prov:
+        return False, ""
+    env_var = prov.get("api_key_env", "")
+    key = os.getenv(env_var, "") if env_var else ""
     if not key:
-        m    = MODELS.get(model_alias, MODELS[DEFAULT_MODEL])
-        prov = PROVIDERS.get(m["provider"], {})
-        return False, prov.get("api_key_env", "")
+        return False, env_var
     return True, ""
 
 
@@ -797,9 +639,12 @@ def list_configured_models() -> list[str]:
 
 
 def get_best_vision_model() -> tuple[str | None, str | None, str | None]:
-    """Return the first configured vision model by priority."""
+    """Return the first configured vision model by priority, then any active vision model."""
     _ensure_providers_initialized()
-    for alias in VISION_PRIORITY:
+    candidates = list(VISION_PRIORITY) + [
+        alias for alias in MODELS if alias not in VISION_PRIORITY
+    ]
+    for alias in candidates:
         m = MODELS.get(alias)
         if not m or not m.get("vision"):
             continue

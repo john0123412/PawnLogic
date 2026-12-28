@@ -47,6 +47,21 @@ def _resolve_host_addresses(host: str) -> tuple[str, ...]:
     return tuple(addresses)
 
 
+def _host_authorized_targets() -> tuple[str, ...]:
+    """Read operator-declared CTF target hosts/IPs/CIDRs from host env only."""
+    import os
+    targets: list[str] = []
+    for env_name in ("PAWNLOGIC_CTF_TARGETS", "PAWNLOGIC_DOCKER_EGRESS_ALLOW"):
+        raw = os.environ.get(env_name, "").strip()
+        if not raw:
+            continue
+        for chunk in raw.replace(",", " ").split():
+            item = chunk.strip()
+            if item and item not in targets:
+                targets.append(item)
+    return tuple(targets)
+
+
 def _network_options(
     arguments: dict | None,
     *,
@@ -57,10 +72,14 @@ def _network_options(
     host_confirmation = (
         is_confirmation_available() if confirmation_available is None else confirmation_available
     )
+    authorized = _host_authorized_targets()
+    import os
+    ctf_targets = os.environ.get("PAWNLOGIC_CTF_TARGETS", "").strip()
     return {
         "interactive": bool(host_confirmation and values.get("interactive", True)),
-        "explicit_authorization": False,
-        "authorized_targets": (),
+        "explicit_authorization": bool(authorized),
+        "authorized_targets": authorized,
+        "allow_loopback": bool(ctf_targets),
     }
 
 
@@ -143,7 +162,8 @@ def _evaluate_network_url_pinned(
         redirect_chain=tuple(redirect_chain),
         interactive=bool(options["interactive"]),
         explicit_authorization=bool(options["explicit_authorization"]),
-        authorized_targets=options["authorized_targets"],  # type: ignore[arg-type]
+        authorized_targets=options["authorized_targets"],
+        allow_loopback=bool(options.get("allow_loopback", False)),  # type: ignore[arg-type]
         resolved_addresses=pins,
     )
     decision = NetworkPolicy(resolver=resolve_once).evaluate(operation)

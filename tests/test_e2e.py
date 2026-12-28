@@ -45,11 +45,40 @@ def _wait_for_prompt(child, timeout=15):
         raise
 
 
+def _seed_e2e_provider(pawnlogic_home: Path) -> None:
+    """Seed one user-configured provider in an isolated E2E home (no presets exist)."""
+    (pawnlogic_home / "custom_providers.json").write_text(
+        json.dumps({
+            "providers": {
+                "e2e-openai": {
+                    "base_url": "https://api.example.com/v1/chat/completions",
+                    "api_key_env": "DEEPSEEK_API_KEY",
+                    "label": "E2E OpenAI",
+                    "api_format": "openai",
+                    "active": True,
+                },
+            },
+            "models": {
+                "e2e-model": {
+                    "id": "e2e-chat",
+                    "provider": "e2e-openai",
+                    "desc": "E2E test model",
+                    "color": "\033[32m",
+                    "vision": False,
+                },
+            },
+            "provider_states": {"e2e-openai": True},
+        }),
+        encoding="utf-8",
+    )
+
+
 def _spawn_pawnlogic_process(tmp_path, *, prompt_toolkit_enabled: bool):
     """Spawn an isolated PawnLogic process for either terminal input mode."""
     test_home = tmp_path / "home"
     pawnlogic_home = test_home / ".pawnlogic"
     pawnlogic_home.mkdir(parents=True)
+    _seed_e2e_provider(pawnlogic_home)
 
     env = os.environ.copy()
     env.update({
@@ -83,6 +112,7 @@ def _spawn_interruptible_pawnlogic_process(tmp_path):
     test_home = tmp_path / "interrupt-home"
     pawnlogic_home = test_home / ".pawnlogic"
     pawnlogic_home.mkdir(parents=True)
+    _seed_e2e_provider(pawnlogic_home)
     trace_path = tmp_path / "stream-starts.log"
     bootstrap_dir = tmp_path / "interrupt-bootstrap"
     bootstrap_dir.mkdir()
@@ -314,6 +344,7 @@ def _spawn_teardown_probe_process(tmp_path):
     test_home = tmp_path / "teardown-home"
     pawnlogic_home = test_home / ".pawnlogic"
     pawnlogic_home.mkdir(parents=True)
+    _seed_e2e_provider(pawnlogic_home)
     bootstrap_dir = tmp_path / "teardown-bootstrap"
     bootstrap_dir.mkdir()
     marker_path = tmp_path / "teardown-ran.txt"
@@ -577,7 +608,7 @@ def test_slash_provider_tui_opens_manager(spawn_pawnlogic_tui):
         child.sendline("/provider")
         # The provider TUI title and one provider row must be visible.
         child.expect("Provider Manager", timeout=10)
-        child.expect("deepseek", timeout=10)
+        child.expect("e2e-openai", timeout=10)
     except (pexpect.TIMEOUT, pexpect.EOF) as e:
         print(f"\n=== OUTPUT ===\n{child.before}")
         pytest.fail(f"/provider TUI failed: {e}")
@@ -627,6 +658,7 @@ def _spawn_controlled_turn_process(
     test_home = tmp_path / f"controlled-{stream_mode}-home"
     pawnlogic_home = test_home / ".pawnlogic"
     pawnlogic_home.mkdir(parents=True)
+    _seed_e2e_provider(pawnlogic_home)
     trace_path = tmp_path / f"{stream_mode}-stream-trace.jsonl"
     tool_started_path = tmp_path / f"{stream_mode}-tool-started"
     tool_invocations_path = tmp_path / f"{stream_mode}-tool-invocations"

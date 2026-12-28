@@ -115,7 +115,7 @@
 | Module | Role | Interface | Tests | Invariants |
 |--------|------|-----------|-------|------------|
 | `config/paths.py` | Paths and version | `VERSION`, `PAWNLOGIC_HOME` | `test_deployment_friendly.py` | Sole version source of truth. |
-| `config/providers.py` | Provider registry | `PROVIDERS` dict | `test_providers.py`, `test_provider_commands.py`, `test_plan_protocol.py` | DeepSeek always active. Custom providers inactive by default. Capability flags (`reasoning_effort`, `plan_protocol`) are written only by `_set_custom_provider_flag`, which refuses built-in names and never creates an entry. |
+| `config/providers.py` | Provider registry | `PROVIDERS` dict | `test_providers.py`, `test_provider_commands.py`, `test_plan_protocol.py` | No preset providers. User-added providers inactive by default. Capability flags (`reasoning_effort`, `plan_protocol`) are written only by `_set_custom_provider_flag`, which refuses built-in names and never creates an entry. |
 | `config/security.py` | Security policy | Constants | `test_security.py` | Blocked paths, allowed extensions. |
 
 ## CLI

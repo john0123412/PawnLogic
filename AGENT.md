@@ -59,13 +59,15 @@ If any match is a real leak, stop and fix it before committing.
 The provider and model workflow is user-facing and must remain consistent
 across code, tests, and documentation.
 
-- DeepSeek is always active by default and must not be deactivated.
-- Custom providers are inactive by default.
-- Multiple custom providers may be active at the same time, but activation must
-  be explicit through `/provider activate <name>` or the provider TUI.
-- `/model` and command completion must show only:
-  - DeepSeek models with a configured key.
-  - Models from providers that are both active and have a configured key.
+- No preset providers or model aliases are bundled. The user adds their own
+  endpoint with the first-run wizard or `/provider add`, using one of the three
+  supported formats: OpenAI Chat Completions, Anthropic Messages, or OpenAI
+  Responses.
+- User-added providers are inactive by default.
+- Multiple user-added providers may be active at the same time, but activation
+  must be explicit through `/provider activate <name>` or the provider TUI.
+- `/model` and command completion must show only models from providers that
+  are both active and have a configured key.
 - Adding a provider must not require a successful connection test.
 - Fetching models must register only user-selected, supported chat models.
 - Fetch must hide legacy, image, audio, embedding, realtime, and other non-chat
@@ -535,6 +537,63 @@ Git operations require separate explicit flags. See
   publishing succeeds.
 - Record the failed version, PyPI project state, and chosen recovery action in
   `CHANGELOG.md` or the release task notes when the failure affects users.
+
+## CTF Challenge Directory Layout
+
+This section is the single source of truth for how one CTF challenge is stored
+on disk. `/ctf init`, later `/ctf` commands, and the runtime agent prompt follow
+this layout. Do not introduce a second, conflicting directory convention.
+
+One challenge uses one directory:
+
+```text
+<challenge>/
+  README.md      challenge statement, category, target, and current status
+  memory.md      findings, hypotheses, and next steps during solving
+  writeup.md     writeup after solving
+  ctf.json       existing challenge metadata
+  evidence/      attachments, captures, binaries, screenshots, raw responses
+  scripts/       solve scripts and helper scripts
+```
+
+Rules:
+
+- `/ctf init` does not require a challenge name. The directory is named automatically.
+- If the current directory is already a challenge workspace (it has `ctf.json`,
+  or it already has both `evidence/` and `scripts/`), fill in the missing layout
+  files in place. Do not create a nested challenge directory.
+- The challenge name comes from a name passed to `/ctf init`, otherwise from a
+  challenge title or a single attachment name that is obvious in the current
+  directory, in sanitized form.
+- The challenge type comes from `--category`/`-c` when given, otherwise from a
+  category line in the single statement file, such as `Category: pwn`, or a
+  Chinese category label followed by the type. Recognized
+  types and their common Chinese aliases are normalized to a short lowercase
+  token: `pwn`, `web`, `reverse`, `crypto`, `misc`, `forensics`, `osint`,
+  `malware`. The type is never guessed from file extensions.
+- When the type is known, the directory is named `<type>-<name>`, for example
+  `pwn-babyheap` or `web-Baby-RSA`. If the name already starts with that type
+  followed by `-` or `_`, the prefix is not repeated.
+- When the type is unknown, the directory uses the challenge name only.
+- When the name is unknown but the type is known, use the next unused
+  `<type>-01`, `<type>-02`, and so on.
+- When neither is known, use the next unused `challenge-01`, `challenge-02`,
+  and so on.
+- A name passed to `/ctf init` is accepted, but it is optional. It is the
+  challenge name, and it still gets the type prefix when the type is known.
+- An existing challenge directory that is the current directory is never
+  renamed, and a previously initialized directory is never renamed when it is
+  reused.
+- A category inferred from the statement is stored in `ctf.json` when the
+  metadata category is empty, so `README.md` and `ctf.json` show the type. An
+  existing category is not overwritten.
+- Existing files are never overwritten by `/ctf init`.
+- Later `/ctf` commands, including `/ctf writeup`, operate on the challenge
+  directory that was initialized. They must not write `ctf.json` back into the
+  parent directory, and they must not use the internal session scratch
+  directory (`session.workspace_dir`) as the challenge directory.
+- The solving agent puts evidence in `evidence/`, scripts in `scripts/`, and
+  progress notes in `memory.md`.
 
 ## Architecture Notes
 

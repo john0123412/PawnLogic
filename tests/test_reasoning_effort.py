@@ -31,6 +31,73 @@ from unittest.mock import MagicMock
 
 import pytest
 
+@pytest.fixture(autouse=True)
+def _seed_effort_test_models(monkeypatch):
+    import sys
+    import config.providers as cp
+    cp = sys.modules["config.providers"]
+    effort_ds = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}
+    effort_gpt5 = {"off": "none", "low": "low", "medium": "medium", "high": "high"}
+    import core.api_payloads as _ap
+    import core.commands.provider as _cp_cmd
+    import core.commands.session as _cs_cmd
+    for _mod in (_ap, _cp_cmd, _cp_cmd.provider_config, _cs_cmd):
+        if hasattr(_mod, "MODELS"):
+            monkeypatch.setattr(_mod, "MODELS", cp.MODELS)
+        if hasattr(_mod, "PROVIDERS"):
+            monkeypatch.setattr(_mod, "PROVIDERS", cp.PROVIDERS)
+    monkeypatch.setattr(cp, "_providers_initialized", True)
+    monkeypatch.setitem(cp.PROVIDERS, "deepseek", {
+        "base_url": "https://api.deepseek.com/v1/chat/completions",
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "label": "DeepSeek",
+        "api_format": "openai",
+        "active": True,
+    })
+    monkeypatch.setitem(cp.PROVIDERS, "openai", {
+        "base_url": "https://api.openai.com/v1/chat/completions",
+        "api_key_env": "OPENAI_API_KEY",
+        "label": "OpenAI",
+        "api_format": "openai",
+        "active": True,
+    })
+    monkeypatch.setitem(cp.MODELS, "ds-v4-flash", {
+        "id": "deepseek-flash",
+        "provider": "deepseek",
+        "desc": "test",
+        "color": "",
+        "vision": False,
+        "reasoning": True,
+        "effort": effort_ds,
+    })
+    monkeypatch.setitem(cp.MODELS, "ds-v4-pro", {
+        "id": "deepseek-v4-pro",
+        "provider": "deepseek",
+        "desc": "test",
+        "color": "",
+        "vision": False,
+        "reasoning": True,
+        "effort": effort_ds,
+    })
+    monkeypatch.setitem(cp.MODELS, "gpt-5.5", {
+        "id": "gpt-5.5",
+        "provider": "openai",
+        "desc": "test",
+        "color": "",
+        "vision": True,
+        "reasoning": False,
+        "effort": effort_gpt5,
+    })
+    monkeypatch.setitem(cp.MODELS, "gpt-4o", {
+        "id": "gpt-4o",
+        "provider": "openai",
+        "desc": "test",
+        "color": "",
+        "vision": True,
+        "reasoning": False,
+    })
+
+
 from config.tiers import (
     EFFORT_LEVELS,
     TIER_DEEP,

@@ -208,9 +208,13 @@ def test_eval_missing_api_key_fails_fast_exit_2(
     """A known model alias with no provider key exits 2 before run_turn,
     without spending the retry/circuit-breaker budget on a doomed call."""
     from core.output import JsonSink
-    from config.providers import DEFAULT_MODEL
+    import config.providers as _cp
+    from config.providers import MODELS, PROVIDERS
 
-    fake_session.model_alias = DEFAULT_MODEL
+    monkeypatch.setattr(_cp, "_providers_initialized", True)
+    monkeypatch.setitem(PROVIDERS, "testp", {"base_url": "https://api.example.com/v1/chat/completions", "api_key_env": "DEEPSEEK_API_KEY", "api_format": "openai", "active": True})
+    monkeypatch.setitem(MODELS, "test-model", {"id": "m1", "provider": "testp", "desc": "test", "color": "", "vision": False})
+    fake_session.model_alias = "test-model"
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     fake_session.run_turn = MagicMock()
 
@@ -234,9 +238,13 @@ def test_eval_with_configured_key_runs_turn(
     """A known alias with a configured key proceeds normally — the key
     pre-flight must not over-block."""
     from core.output import HumanSink
-    from config.providers import DEFAULT_MODEL
+    import config.providers as _cp
+    from config.providers import MODELS, PROVIDERS
 
-    fake_session.model_alias = DEFAULT_MODEL
+    monkeypatch.setattr(_cp, "_providers_initialized", True)
+    monkeypatch.setitem(PROVIDERS, "testp", {"base_url": "https://api.example.com/v1/chat/completions", "api_key_env": "DEEPSEEK_API_KEY", "api_format": "openai", "active": True})
+    monkeypatch.setitem(MODELS, "test-model", {"id": "m1", "provider": "testp", "desc": "test", "color": "", "vision": False})
+    fake_session.model_alias = "test-model"
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test-dummy-value")
 
     def _fake_run_turn(prompt: str) -> None:
@@ -387,7 +395,14 @@ def test_sessions_json_output_is_list(capsys, monkeypatch):
     assert second["name"] == "auto-named"
 
 
-def test_provider_list_json_output_is_list(capsys, reset_active_sink):
+def test_provider_list_json_output_is_list(capsys, reset_active_sink, monkeypatch):
+    import config.providers as _cp
+    from core.commands import provider as _pc
+    monkeypatch.setattr(_cp, "init_providers", lambda force=False: None)
+    monkeypatch.setattr(_pc.provider_config, "init_providers", lambda force=False: None)
+    for _m in (_cp, _pc.provider_config):
+        monkeypatch.setattr(_m, "_providers_initialized", True)
+        monkeypatch.setitem(_m.PROVIDERS, "testp", {"base_url": "https://api.example.com/v1/chat/completions", "api_key_env": "TESTP_API_KEY", "label": "TestP", "api_format": "openai", "active": True})
     """`pawn --json /provider list` → `{"type":"json","data": [...providers...]}`.
 
     `_provider_list` reads from the process-wide active sink (not ctx.sink),
@@ -412,7 +427,6 @@ def test_provider_list_json_output_is_list(capsys, reset_active_sink):
     payload = json.loads(lines[0])
     assert payload["type"] == "json"
     assert isinstance(payload["data"], list)
-    assert len(payload["data"]) >= 1, "expected at least one provider"
 
     first = payload["data"][0]
     # Required schema keys per stage-2 spec.

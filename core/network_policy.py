@@ -70,6 +70,7 @@ class NetworkOperation:
     engagement_scope: str | None = None
     scope_valid: bool = False
     authorized_targets: tuple[str, ...] = ()
+    allow_loopback: bool = False
     active_probe: bool = False
     capability_only: bool = False
 
@@ -386,11 +387,12 @@ class NetworkPolicy:
                 target.url,
             )
         if target.host == "localhost" or target.host.endswith(".localhost"):
-            return self._deny(
-                NetworkRule.LOOPBACK,
-                "localhost namespace is a loopback target",
-                target.url,
-            )
+            if not (operation.allow_loopback and operation.explicit_authorization and operation.authorized_targets and _target_authorized(target, operation)):
+                return self._deny(
+                    NetworkRule.LOOPBACK,
+                    "localhost namespace is a loopback target",
+                    target.url,
+                )
         if target.host in _METADATA_HOSTS or target.host.endswith(".internal"):
             return self._deny(NetworkRule.CLOUD_METADATA, "cloud metadata/internal host is denied", target.url)
 
@@ -428,7 +430,20 @@ class NetworkPolicy:
             return self._deny(NetworkRule.CLOUD_METADATA, "target resolves to a cloud metadata address", target.url)
         special = next((_special_rule(address) for address in policy_addresses if _special_rule(address)), None)
         if special is not None:
-            return self._deny(special, f"target resolves to a {special.value.replace('_', ' ')} address", target.url)
+            if not (
+                special is NetworkRule.LOOPBACK
+                and operation.allow_loopback
+                and operation.explicit_authorization
+                and operation.authorized_targets
+                and _target_authorized(target, operation, addresses)
+            ):
+                return self._deny(special, f"target resolves to a {special.value.replace('_', ' ')} address", target.url)
+            return NetworkDecision(
+                action=NetworkAction.ALLOW,
+                reason="loopback target is explicitly authorized by host scope",
+                rule=NetworkRule.PRIVATE_NETWORK_AUTHORIZED.value,
+                normalized_target=target.url,
+            )
 
         private = any(address.is_private for address in policy_addresses)
         authorized = _target_authorized(target, operation, addresses)

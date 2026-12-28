@@ -34,6 +34,61 @@ class OperationAction(str, Enum):
     DENY = "deny"
 
 
+class PermissionMode(str, Enum):
+    """Tiered shell-execution permission modes inspired by mainstream coding agents.
+
+    - strict: confirm high-risk and medium-risk/mutating commands (Claude Code default / Codex suggest).
+    - ctf (default): balanced CTF mode — block critical paths, confirm destructive/outside-workspace ops,
+      auto-allow routine workspace commands.
+    - auto: autonomous CTF sprint mode — still DENY critical paths/root, auto-approve CONFIRM-tier ops.
+    """
+
+    STRICT = "strict"
+    CTF = "ctf"
+    AUTO = "auto"
+
+
+VALID_PERMISSION_MODES: frozenset[str] = frozenset(m.value for m in PermissionMode)
+
+
+def normalize_permission_mode(value: object) -> PermissionMode:
+    text = str(value or "").strip().lower()
+    if not text:
+        return PermissionMode.CTF
+    try:
+        return PermissionMode(text)
+    except ValueError as exc:
+        raise ValueError(
+            f"Unsupported permission mode '{value}'; choose from: strict, ctf, auto."
+        ) from exc
+
+
+def get_permission_mode() -> PermissionMode:
+    """Return the active permission mode from runtime config or environment."""
+    try:
+        from core.state import runtime_config
+        configured = runtime_config().get("permission_mode")
+        if configured:
+            return normalize_permission_mode(configured)
+    except Exception:
+        pass
+    env_val = os.environ.get("PAWNLOGIC_PERMISSION_MODE", "").strip()
+    if env_val:
+        try:
+            return normalize_permission_mode(env_val)
+        except ValueError:
+            pass
+    return PermissionMode.CTF
+
+
+def set_permission_mode(mode: str | PermissionMode) -> PermissionMode:
+    """Validate and update the runtime permission mode."""
+    normalized = mode if isinstance(mode, PermissionMode) else normalize_permission_mode(mode)
+    from core.state import set_dynamic_config_value
+    set_dynamic_config_value("permission_mode", normalized.value)
+    return normalized
+
+
 @dataclass(frozen=True)
 class OperationDecision:
     action: OperationAction
@@ -441,13 +496,60 @@ def _decision(
     )
 
 
+def _apply_permission_mode(
+    decision: OperationDecision,
+    mode: PermissionMode,
+) -> OperationDecision:
+    """Adjust a base classification according to the active permission mode.
+
+    Critical DENY decisions are NEVER weakened in any mode.
+    """
+    if decision.action is OperationAction.DENY:
+        return decision
+    if mode is PermissionMode.AUTO and decision.action is OperationAction.CONFIRM:
+        return decision.with_action(
+            OperationAction.ALLOW,
+            reason=f"{decision.reason} [auto-approved in permission_mode=auto]",
+        )
+    if mode is PermissionMode.STRICT and decision.action is OperationAction.ALLOW:
+        if decision.risk is RiskLevel.MEDIUM:
+            return decision.with_action(
+                OperationAction.CONFIRM,
+                reason=f"{decision.reason} [confirmation required in permission_mode=strict]",
+            )
+    return decision
+
+
 def classify_shell_command(
     command: str,
     *,
     cwd: str | Path,
     workspace_dir: str | Path | None = None,
+    permission_mode: str | PermissionMode | None = None,
 ) -> OperationDecision:
     """Classify a host shell command before execution."""
+    active_mode = (
+        permission_mode
+        if isinstance(permission_mode, PermissionMode)
+        else (
+            normalize_permission_mode(permission_mode)
+            if permission_mode is not None
+            else get_permission_mode()
+        )
+    )
+    return _apply_permission_mode(
+        _classify_shell_command_base(command, cwd=cwd, workspace_dir=workspace_dir),
+        active_mode,
+    )
+
+
+def _classify_shell_command_base(
+    command: str,
+    *,
+    cwd: str | Path,
+    workspace_dir: str | Path | None = None,
+) -> OperationDecision:
+    """Base rule evaluation independent of permission mode."""
     cwd_path = Path(cwd).expanduser().resolve()
     workspace = Path(workspace_dir or cwd_path).expanduser().resolve()
     tokens = _split_shell(command)

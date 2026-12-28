@@ -72,8 +72,8 @@ __all__ = [
     "_test_connection",
 ]
 
-_BUILTIN = {"deepseek", "openai", "anthropic"}
-_ALWAYS_ACTIVE = {"deepseek"}
+_BUILTIN: set[str] = set()
+_ALWAYS_ACTIVE: set[str] = set()
 _PAGE = 20  # rows per page in model selector
 load_custom_providers = init_providers
 
@@ -1011,7 +1011,7 @@ class ProviderTUI:
 
     def _toggle_provider_active(self, pname: str):
         if pname in _ALWAYS_ACTIVE:
-            self._detail_status = "DeepSeek is always active."
+            self._detail_status = "This provider is always active."
             self._detail_status_style = "class:warning"
             if self._app:
                 self._app.invalidate()

@@ -202,8 +202,11 @@ def test_prompt_missing_api_key_fails_fast_without_turn(monkeypatch):
     # monkeypatch.delenv.  Disable the dotenv reload so the environment
     # we control stays in effect during the test.
     monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **kw: None)
+    from config.providers import MODELS, PROVIDERS
+    monkeypatch.setitem(PROVIDERS, "testp", {"base_url": "https://api.example.com/v1/chat/completions", "api_key_env": "DEEPSEEK_API_KEY", "api_format": "openai", "active": True})
+    monkeypatch.setitem(MODELS, "test-model", {"id": "m1", "provider": "testp", "desc": "test", "color": "", "vision": False})
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    session = FakeSession(model_alias=DEFAULT_MODEL)
+    session = FakeSession(model_alias="test-model")
     server, events = make_server(
         [
             line_request({"type": "prompt", "text": "hi"}),
@@ -223,8 +226,11 @@ def test_prompt_with_configured_api_key_emits_result(monkeypatch):
     # Same dotenv isolation: prevent ~/.pawnlogic/.env from leaking a
     # real key that would make the fake key assertion unreliable.
     monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **kw: None)
+    from config.providers import MODELS, PROVIDERS
+    monkeypatch.setitem(PROVIDERS, "testp", {"base_url": "https://api.example.com/v1/chat/completions", "api_key_env": "DEEPSEEK_API_KEY", "api_format": "openai", "active": True})
+    monkeypatch.setitem(MODELS, "test-model", {"id": "m1", "provider": "testp", "desc": "test", "color": "", "vision": False})
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
-    session = FakeSession(model_alias=DEFAULT_MODEL)
+    session = FakeSession(model_alias="test-model")
 
     def _fake_run_turn(prompt: str) -> None:
         session.run_turn_calls.append(prompt)
@@ -718,7 +724,10 @@ def test_golden_fixture_events_are_valid_v1_wire():
 
 
 def test_missing_key_detail_helper_matches_pre_flight(monkeypatch):
-    session = FakeSession(model_alias=DEFAULT_MODEL)
+    from config.providers import MODELS, PROVIDERS
+    monkeypatch.setitem(PROVIDERS, "testp", {"base_url": "https://api.example.com/v1/chat/completions", "api_key_env": "DEEPSEEK_API_KEY", "api_format": "openai", "active": True})
+    monkeypatch.setitem(MODELS, "test-model", {"id": "m1", "provider": "testp", "desc": "test", "color": "", "vision": False})
+    session = FakeSession(model_alias="test-model")
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     detail = headless.missing_key_detail(session)
     assert detail is not None

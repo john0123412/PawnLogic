@@ -76,7 +76,10 @@ def _get_docker_client():
         _docker_error = "docker-py is not installed. Fix: pip install docker"
         return None
     except Exception as e:
-        _docker_error = f"Docker connection failed: {type(e).__name__}: {e}"
+        msg = f"Docker connection failed: {type(e).__name__}: {e}"
+        if "permission denied" in str(e).lower():
+            msg += " (Hint: add your user to the docker group or check /var/run/docker.sock permissions)"
+        _docker_error = msg
         return None
 
 
@@ -473,7 +476,26 @@ def tool_pwn_container(a: dict) -> str:
     if not client:
         return f"ERROR: Docker unavailable - {_docker_error}"
 
+    def _rediscover_container(target_name: str):
+        """Find an existing pawn-labelled container by name if not tracked in memory."""
+        try:
+            existing = client.containers.get(f"pawn_{target_name}")
+            labels = getattr(existing, "labels", None) or {}
+            if labels.get("pawn") == "true":
+                _active_containers[target_name] = existing.id
+                return existing
+        except Exception:
+            pass
+        return None
+
     if action == "list":
+        try:
+            for ctr in client.containers.list(all=True, filters={"label": "pawn=true"}):
+                pname = (getattr(ctr, "labels", None) or {}).get("pawn_name")
+                if pname and pname not in _active_containers:
+                    _active_containers[pname] = ctr.id
+        except Exception:
+            pass
         if not _active_containers:
             return "  (no active persistent containers)"
         lines = [c(BOLD, "\n  Active persistent containers:")]
@@ -554,7 +576,17 @@ def tool_pwn_container(a: dict) -> str:
         )
         if container_user:
             spawn_kwargs["user"] = container_user
-        container = spawn_container(client, **spawn_kwargs)
+        try:
+            container = spawn_container(client, **spawn_kwargs)
+        except Exception as e:
+            if "already in use" in str(e).lower() or "conflict" in str(e).lower():
+                existing = _rediscover_container(name)
+                if existing is not None:
+                    return (
+                        f"ERROR: container '{name}' already exists in Docker (status={getattr(existing, 'status', 'unknown')}). "
+                        f"Reuse it with action='exec' or remove it with action='destroy'."
+                    )
+            return f"ERROR: failed to create container '{name}': {type(e).__name__}: {e}"
 
         _active_containers[name] = container.id
         return (
@@ -577,14 +609,22 @@ def tool_pwn_container(a: dict) -> str:
             return err
 
         cid = _active_containers.get(name)
-        if not cid:
+        container = None
+        if cid:
+            try:
+                container = client.containers.get(cid)
+            except Exception:
+                _active_containers.pop(name, None)
+                container = None
+        if container is None:
+            container = _rediscover_container(name)
+        if container is None:
             return f"ERROR: container '{name}' not found. Use /docker list to view active containers."
-
-        try:
-            container = client.containers.get(cid)
-        except Exception:
-            _active_containers.pop(name, None)
-            return f"ERROR: container '{name}' no longer exists; it may have been removed externally."
+        if getattr(container, "status", "running") != "running":
+            return (
+                f"ERROR: container '{name}' is not running (status={container.status}). "
+                f"Inspect with action='logs' or recreate after action='destroy'."
+            )
 
         print(c(MAGENTA, f"  [exec] {name} $ {command[:80]}"))
         if _user_mode():
@@ -608,8 +648,31 @@ def tool_pwn_container(a: dict) -> str:
                     stderr=True,
                     demux=False,
                 )
+                # Alpine and other minimal images often have sh but not bash.
+                exit_code, output = exec_holder["result"]
+                text = output.decode("utf-8", errors="ignore") if isinstance(output, (bytes, bytearray)) else str(output or "")
+                missing_bash = exit_code in (126, 127) and "bash" in text and "not found" in text.lower()
+                if missing_bash:
+                    exec_holder["result"] = container.exec_run(
+                        cmd=["sh", "-c", command],
+                        stdout=True,
+                        stderr=True,
+                        demux=False,
+                    )
             except Exception as e:
-                exec_holder["error"] = e
+                msg = str(e).lower()
+                if "bash" in msg and ("not found" in msg or "no such file" in msg):
+                    try:
+                        exec_holder["result"] = container.exec_run(
+                            cmd=["sh", "-c", command],
+                            stdout=True,
+                            stderr=True,
+                            demux=False,
+                        )
+                    except Exception as e2:
+                        exec_holder["error"] = e2
+                else:
+                    exec_holder["error"] = e
 
         worker = threading.Thread(target=_do_exec, daemon=True)
         worker.start()
@@ -633,22 +696,52 @@ def tool_pwn_container(a: dict) -> str:
         status = "✓" if exit_code == 0 else f"✗ (exit {exit_code})"
         return f"[{status}] {name} $ {command}\n{result or '(no output)'}"
 
+    if action == "logs":
+        if not name:
+            return "ERROR: logs requires a name parameter"
+        cid = _active_containers.get(name)
+        container = None
+        if cid:
+            try:
+                container = client.containers.get(cid)
+            except Exception:
+                container = None
+        if container is None:
+            container = _rediscover_container(name)
+        if container is None:
+            return f"ERROR: container '{name}' not found"
+        try:
+            tail = int(a.get("tail", 100) or 100)
+            raw_logs = container.logs(tail=max(1, tail))
+            text = raw_logs.decode("utf-8", errors="replace") if isinstance(raw_logs, bytes) else str(raw_logs)
+            return text or "(no logs)"
+        except Exception as e:
+            return f"ERROR: failed to read logs for '{name}': {e}"
+
     if action == "destroy":
         if not name:
             return "ERROR: destroy requires a name parameter"
 
         cid = _active_containers.pop(name, None)
-        if not cid:
+        container = None
+        if cid:
+            try:
+                container = client.containers.get(cid)
+            except Exception:
+                container = None
+        if container is None:
+            container = _rediscover_container(name)
+            _active_containers.pop(name, None)
+        if container is None:
             return f"ERROR: container '{name}' not found"
 
         try:
-            container = client.containers.get(cid)
             container.remove(force=True)
             return f"OK: container '{name}' destroyed"
         except Exception as e:
             return f"WARNING: error while destroying container '{name}' (it may no longer exist): {e}"
 
-    return f"ERROR: unknown action '{action}'. Available: create / exec / destroy / list"
+    return f"ERROR: unknown action '{action}'. Available: create / exec / logs / destroy / list / preflight"
 
 
 # ════════════════════════════════════════════════════════
