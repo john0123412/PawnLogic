@@ -749,6 +749,8 @@ def test_visible_models_require_active_provider_and_configured_key(monkeypatch):
 
 
 def test_load_custom_providers_defaults_only_deepseek_active_without_config(tmp_path, monkeypatch):
+    for env in ("DEEPSEEK_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(env, "")
     monkeypatch.setattr(provider_config, "CUSTOM_PROVIDERS_PATH", tmp_path / "missing.json")
     provider_config.load_custom_providers()
     assert provider_config.PROVIDERS == {}

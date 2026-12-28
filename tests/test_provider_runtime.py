@@ -646,4 +646,4 @@ def test_test_connection_reports_a_rejected_key_without_inferring():
 
     assert ok is False
     # A rejected key must be named as such, not reported as a bare status.
-    assert "/setkey" in msg
+    assert "/provider add" in msg

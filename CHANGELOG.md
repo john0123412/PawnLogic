@@ -7,13 +7,41 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Breaking
+- The public project is now CTF-focused. 41 non-CTF skill packs were removed
+  from `skills/` (only the `ctf_*` packs and small CTF helpers remain), the
+  maintainer plans and notes under `docs/plans/`, `docs/agents/`, and
+  `docs/runbooks/` moved out of the repository, and both READMEs were
+  shortened to match. Source-checkout users lose the removed packs on
+  `git pull`; pip installs never bundled them and are unaffected.
+- Bundled preset providers and model aliases were removed. Configure your
+  own endpoint with `/provider add` using one of the three supported API
+  formats (OpenAI Chat Completions, Anthropic Messages, OpenAI Responses).
+  Installs that only have a legacy `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, or
+  `ANTHROPIC_API_KEY` and no custom provider configuration are migrated
+  automatically on first start: equivalent provider/model entries are
+  written to `~/.pawnlogic/custom_providers.json` and activated, so the
+  existing key keeps working. Existing custom provider configuration is
+  never modified by the migration.
+- `/ctf` commands now operate on a per-challenge directory under the
+  current working directory (`README.md`, `memory.md`, `writeup.md`,
+  `ctf.json`, `evidence/`, `scripts/`, named `<type>-<name>` when the type
+  is known) instead of the internal session workspace. Existing challenge
+  directories are not renamed and existing files are not overwritten.
+
+### Security
+- Permission modes (`strict` / `ctf` default / `auto`, via `/permission`)
+  are per-session operator decisions: `permission_mode` is no longer stored
+  in session snapshots, and loading an older snapshot strips it, so `auto`
+  never silently re-arms itself on load.
+- Host fetch authorization is separate from container egress:
+  `PAWNLOGIC_DOCKER_EGRESS_ALLOW` scopes disposable-container egress only
+  and no longer authorizes host-side fetches. Host targets are declared
+  with `PAWNLOGIC_CTF_TARGETS`, and loopback is allowed only when a
+  loopback target is explicitly listed there. A DNS answer mixing an
+  authorized loopback address with a link-local/reserved address is denied.
+
 ### Docs
-- Model sections in both READMEs explain that the newest gated frontier
-  releases (OpenAI GPT-6.2 Astra/Sol, Anthropic Claude Fable 5.2/Mythos 5.2)
-  are not built-in aliases: the cyber-focused tiers (GPT-6.2 Astra, the
-  Mythos line) require provider-side access approval or vetting that
-  PawnLogic cannot grant, and accounts that have access use them as custom
-  models via `/provider add` + `/provider fetch`.
 - AGENT.md's Documentation Synchronization Policy gains a verify-before-you-
   write rule: factual doc claims (model names/IDs, dates, access tiers,
   versions, benchmarks) require a web search of the provider announcement

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
 import shlex
 
@@ -96,10 +97,8 @@ async def cmd_ctf(ctx: CommandContext) -> None:
         except (OSError, CTFMetadataReadError) as exc:
             _print(c(RED, f"  Unable to update CTF workspace: {exc}"))
             return
-        try:
+        with suppress(Exception):
             ctx.session.ctf_challenge_dir = str(workspace.resolve())
-        except Exception:
-            pass
         _print(c(GREEN, f"  ✓ CTF challenge directory ready: {metadata.challenge_name or workspace.name}"))
         _print(c(GRAY, f"  Directory: {workspace} ({reason})"))
         _print(c(GRAY, "  Layout: README.md, memory.md, writeup.md, ctf.json, evidence/, scripts/"))

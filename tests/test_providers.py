@@ -11,7 +11,6 @@ Covers:
   - PROVIDERS and MODELS dicts are structurally valid
 """
 
-import os
 import sys
 from pathlib import Path
 
@@ -188,8 +187,8 @@ def test_models_provider_exists():
 
 def test_default_model_is_empty_without_presets():
     assert DEFAULT_MODEL == ""
-    assert _provider_config.BUILTIN_PROVIDER_NAMES == set()
-    assert _provider_config.BUILTIN_MODEL_ALIASES == set()
+    assert not _provider_config.BUILTIN_PROVIDER_NAMES
+    assert not _provider_config.BUILTIN_MODEL_ALIASES
 
 
 # ── provider store interface ──────────────────────────────

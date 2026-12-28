@@ -167,7 +167,7 @@ Select providers to configure. You can run this multiple times:
         _print(f"  {c(CYAN, f'[{num}]')} {c(BOLD, f'{label:18}')} {c(GRAY, hint)}{already}")
 
     _print(f"\n  {c(GRAY, 'Other OpenAI/Anthropic-compatible endpoints: /provider add')}")
-    _print(f"\n  {c(GRAY, '[0]')} Skip for now. Configure later with /setkey or ~/.pawnlogic/.env.")
+    _print(f"\n  {c(GRAY, '[0]')} Skip for now. Configure later with /provider add or ~/.pawnlogic/.env.")
     _print()
 
     configured_any = False
@@ -224,7 +224,7 @@ Select providers to configure. You can run this multiple times:
             break
 
     if not configured_any:
-        _print(c(YELLOW, "\n  No key configured. Use /setkey after startup to configure one.\n"))
+        _print(c(YELLOW, "\n  No key configured. Use /provider add after startup to configure one.\n"))
 
     return configured_any
 
@@ -461,7 +461,7 @@ async def _provider_test(session, model_alias: str = "") -> None:
 
     ok, env = validate_api_key(model_alias)
     if not ok:
-        _print(c(RED, f"  ✗ {env} is not configured. Use /setkey or /provider add."))
+        _print(c(RED, f"  ✗ {env} is not configured. Use /provider add to configure a provider, or /setkey to set its key."))
         return
 
     model_cfg = MODELS[model_alias]
@@ -887,7 +887,7 @@ async def _apply_model(ctx: CommandContext, alias: str, *, offer_effort: bool = 
     session.model_alias = alias
     ok, env = validate_api_key(alias)
     if not ok:
-        _print(c(YELLOW, f"  ⚠ Switched to {alias}, but {env} is not set. Configure it with /setkey."))
+        _print(c(YELLOW, f"  ⚠ Switched to {alias}, but {env} is not set. Configure it with /setkey, or add a provider with /provider add."))
         return
     _print(c(GREEN, f"  ✓ Switched to {c(models.get(alias, {}).get('color', ''), alias)}"))
 
@@ -930,7 +930,7 @@ async def cmd_model(ctx: CommandContext) -> None:
         # Claude Code style inline selector.
         _vm = _visible_models()
         if not _vm:
-            _print(c(YELLOW, "  ⚠ No models with configured API keys are available. Use /setkey first."))
+            _print(c(YELLOW, "  ⚠ No models with configured API keys are available. Use /provider add to configure one."))
         elif _HAS_PROMPT_TOOLKIT:
             from collections import defaultdict
             _groups: dict[str, list] = defaultdict(list)

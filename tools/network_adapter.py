@@ -48,18 +48,35 @@ def _resolve_host_addresses(host: str) -> tuple[str, ...]:
 
 
 def _host_authorized_targets() -> tuple[str, ...]:
-    """Read operator-declared CTF target hosts/IPs/CIDRs from host env only."""
+    """Read operator-declared CTF target hosts/IPs/CIDRs from host env only.
+
+    Only PAWNLOGIC_CTF_TARGETS authorizes host-side fetch targets.
+    PAWNLOGIC_DOCKER_EGRESS_ALLOW scopes disposable-container egress and
+    must never widen what the host process itself may reach.
+    """
     import os
     targets: list[str] = []
-    for env_name in ("PAWNLOGIC_CTF_TARGETS", "PAWNLOGIC_DOCKER_EGRESS_ALLOW"):
-        raw = os.environ.get(env_name, "").strip()
-        if not raw:
-            continue
-        for chunk in raw.replace(",", " ").split():
-            item = chunk.strip()
-            if item and item not in targets:
-                targets.append(item)
+    raw = os.environ.get("PAWNLOGIC_CTF_TARGETS", "").strip()
+    for chunk in raw.replace(",", " ").split():
+        item = chunk.strip()
+        if item and item not in targets:
+            targets.append(item)
     return tuple(targets)
+
+
+def _targets_include_loopback(targets: tuple[str, ...]) -> bool:
+    """Return True only when a loopback target is explicitly listed."""
+    for raw in targets:
+        item = raw.strip().lower().rstrip(".")
+        if item == "localhost" or item.endswith(".localhost"):
+            return True
+        try:
+            network = ipaddress.ip_network(item, strict=False)
+        except ValueError:
+            continue
+        if network.network_address.is_loopback and network.broadcast_address.is_loopback:
+            return True
+    return False
 
 
 def _network_options(
@@ -73,13 +90,11 @@ def _network_options(
         is_confirmation_available() if confirmation_available is None else confirmation_available
     )
     authorized = _host_authorized_targets()
-    import os
-    ctf_targets = os.environ.get("PAWNLOGIC_CTF_TARGETS", "").strip()
     return {
         "interactive": bool(host_confirmation and values.get("interactive", True)),
         "explicit_authorization": bool(authorized),
         "authorized_targets": authorized,
-        "allow_loopback": bool(ctf_targets),
+        "allow_loopback": _targets_include_loopback(authorized),
     }
 
 

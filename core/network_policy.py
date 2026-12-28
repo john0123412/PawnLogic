@@ -386,13 +386,17 @@ class NetworkPolicy:
                 f"scheme '{target.scheme}' is not allowed",
                 target.url,
             )
-        if target.host == "localhost" or target.host.endswith(".localhost"):
-            if not (operation.allow_loopback and operation.explicit_authorization and operation.authorized_targets and _target_authorized(target, operation)):
-                return self._deny(
-                    NetworkRule.LOOPBACK,
-                    "localhost namespace is a loopback target",
-                    target.url,
-                )
+        if (target.host == "localhost" or target.host.endswith(".localhost")) and not (
+            operation.allow_loopback
+            and operation.explicit_authorization
+            and operation.authorized_targets
+            and _target_authorized(target, operation)
+        ):
+            return self._deny(
+                NetworkRule.LOOPBACK,
+                "localhost namespace is a loopback target",
+                target.url,
+            )
         if target.host in _METADATA_HOSTS or target.host.endswith(".internal"):
             return self._deny(NetworkRule.CLOUD_METADATA, "cloud metadata/internal host is denied", target.url)
 
@@ -428,7 +432,17 @@ class NetworkPolicy:
         policy_addresses = tuple(getattr(address, "ipv4_mapped", None) or address for address in addresses)
         if any(address in _METADATA_IPS for address in policy_addresses):
             return self._deny(NetworkRule.CLOUD_METADATA, "target resolves to a cloud metadata address", target.url)
-        special = next((_special_rule(address) for address in policy_addresses if _special_rule(address)), None)
+        # Any non-loopback special address denies outright, even when the
+        # same DNS answer also carries an authorized loopback address: the
+        # connection layer may dial any of the pinned addresses, so a
+        # loopback entry must not mask a link-local/reserved one.
+        special_rules = [
+            rule for rule in (_special_rule(address) for address in policy_addresses) if rule
+        ]
+        special = next(
+            (rule for rule in special_rules if rule is not NetworkRule.LOOPBACK),
+            special_rules[0] if special_rules else None,
+        )
         if special is not None:
             if not (
                 special is NetworkRule.LOOPBACK

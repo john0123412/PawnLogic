@@ -157,7 +157,9 @@ def test_statement_category_and_title_make_type_name(tmp_path):
 def test_chinese_category_line_is_normalized(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
-    (work / "题目.txt").write_text("标题：login\n类型：Web\n", encoding="utf-8")
+    (work / "\u9898\u76ee.txt").write_text(
+        "\u6807\u9898\uff1alogin\n\u7c7b\u578b\uff1aWeb\n", encoding="utf-8"
+    )
     _run(_session(work), "init")
     assert (work / "web-login").is_dir()
     data = json.loads((work / "web-login" / "ctf.json").read_text(encoding="utf-8"))

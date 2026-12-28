@@ -511,12 +511,15 @@ def _apply_permission_mode(
             OperationAction.ALLOW,
             reason=f"{decision.reason} [auto-approved in permission_mode=auto]",
         )
-    if mode is PermissionMode.STRICT and decision.action is OperationAction.ALLOW:
-        if decision.risk is RiskLevel.MEDIUM:
-            return decision.with_action(
-                OperationAction.CONFIRM,
-                reason=f"{decision.reason} [confirmation required in permission_mode=strict]",
-            )
+    if (
+        mode is PermissionMode.STRICT
+        and decision.action is OperationAction.ALLOW
+        and decision.risk is RiskLevel.MEDIUM
+    ):
+        return decision.with_action(
+            OperationAction.CONFIRM,
+            reason=f"{decision.reason} [confirmation required in permission_mode=strict]",
+        )
     return decision
 
 

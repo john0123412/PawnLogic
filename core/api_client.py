@@ -13,7 +13,7 @@ import json, os, ssl, socket, time, threading
 import http.client
 from collections.abc import Callable
 from urllib.parse import urlparse
-from config import get_provider_config, MODELS, DEFAULT_MODEL, DYNAMIC_CONFIG
+from config import get_provider_config, MODELS, DYNAMIC_CONFIG, resolve_model_alias
 # Re-exported so callers and tests that reach for these names through
 # api_client keep resolving; the real per-format dispatch lives in
 # core.provider_protocol.
@@ -411,12 +411,13 @@ def stream_request(
     core.provider_protocol, which refuses an unregistered format rather than
     falling back to OpenAI. Yields parsed delta dicts or {"_error": "..."}.
     """
+    model_alias = resolve_model_alias(model_alias)
     cfg       = get_provider_config(model_alias)
     base_url  = cfg["base_url"]
     api_key   = cfg["api_key"]
     api_fmt   = cfg["api_format"]
     api_auth  = cfg.get("auth", "auto")
-    model_id  = (MODELS.get(model_alias) or (MODELS.get(DEFAULT_MODEL) if DEFAULT_MODEL else None) or {"id": model_alias})["id"]
+    model_id  = (MODELS.get(model_alias) or {"id": model_alias})["id"]
     provider  = base_url   # Use base_url as the circuit-breaker key.
     _max_tok  = max_tokens or DYNAMIC_CONFIG["max_tokens"]
 
@@ -656,12 +657,13 @@ def call_once(
     vision_payload_override: dict | None = None,
 ) -> tuple[str, str | None]:
     """Non-streaming call. Returns (text, error), with error=None on success."""
+    model_alias = resolve_model_alias(model_alias)
     cfg       = get_provider_config(model_alias)
     base_url  = cfg["base_url"]
     api_key   = cfg["api_key"]
     api_fmt   = cfg["api_format"]
     api_auth  = cfg.get("auth", "auto")
-    model_id  = (MODELS.get(model_alias) or (MODELS.get(DEFAULT_MODEL) if DEFAULT_MODEL else None) or {"id": model_alias})["id"]
+    model_id  = (MODELS.get(model_alias) or {"id": model_alias})["id"]
 
     if vision_payload_override:
         payload = vision_payload_override

@@ -80,6 +80,21 @@ class PersistenceStateError(ValueError):
 
 RECOVERABLE_SESSION_STATUSES = frozenset({"interrupted", "running", "failed"})
 
+# Runtime-only config keys that must never ride a session snapshot.
+# permission_mode is a per-session operator decision: persisting it would
+# silently restore e.g. `auto` (CONFIRM-tier shell ops auto-approved) on
+# every later load of that session, long after the operator chose it.
+_NON_PERSISTED_CONFIG_KEYS = frozenset({"permission_mode"})
+
+
+def _persistable_config(config: dict) -> dict:
+    """Return *config* without runtime-only keys, for snapshot storage."""
+    return {
+        key: value
+        for key, value in dict(config).items()
+        if key not in _NON_PERSISTED_CONFIG_KEYS
+    }
+
 
 def _serialize_interrupted_at(value: object) -> str | None:
     """Normalize runtime interruption state for the SQLite text column."""
@@ -137,7 +152,7 @@ def checkpoint_scheduler_view(session, view) -> SessionSnapshot:
         with suppress(Exception):
             session._scheduler_checkpoint_lock = lock
     with lock:
-        config = dynamic_config_snapshot()
+        config = _persistable_config(dynamic_config_snapshot())
         snapshot = SessionSnapshot.capture(
             session_id=session.session_id,
             model_alias=session.model_alias,
@@ -184,7 +199,7 @@ def save_snapshot(snapshot: SessionSnapshot, *, name: str = "") -> None:
         name        = manual_name,
         model       = snapshot.model_alias,
         cwd         = str(snapshot.runtime.get("cwd", "")),
-        config_dict = dict(snapshot.runtime.get("config", {})),
+        config_dict = _persistable_config(dict(snapshot.runtime.get("config", {}))),
         workspace_dir = str(snapshot.runtime.get("workspace_dir", "")),
         name_source = "manual" if manual_name else "",
         status      = snapshot.status,
@@ -209,7 +224,7 @@ def _save_scheduler_snapshot_atomic(snapshot: SessionSnapshot) -> None:
         ensure_ascii=False,
         default=str,
     )
-    config = json.dumps(snapshot.runtime.get("config", {}))
+    config = json.dumps(_persistable_config(dict(snapshot.runtime.get("config", {}))))
     now = _memory._now()
 
     def _write() -> None:
@@ -356,7 +371,7 @@ def session_save(session, name: str = "") -> str:
         messages=session.messages,
         cwd=session.cwd,
         workspace_dir=getattr(session, "workspace_dir", ""),
-        config=dynamic_config_snapshot(),
+        config=_persistable_config(dynamic_config_snapshot()),
         status=status,
         interrupted_at=_serialize_interrupted_at(interrupted_at),
         queue_depth=queue_depth,
@@ -397,7 +412,7 @@ def autosave_agent_session(
         messages=session.messages,
         cwd=session.cwd,
         workspace_dir=session.workspace_dir,
-        config=config,
+        config=_persistable_config(config),
         status=status,
         interrupted_at=_serialize_interrupted_at(interrupted_at),
         queue_depth=queue_depth,
@@ -708,20 +723,21 @@ def session_load(session, query: str) -> str:
     # Normalize model alias. If the DB has a stale alias or the provider key is
     # not configured, fall back to DEFAULT_MODEL.
     loaded_alias = snapshot.model_alias
+    fallback_alias = default_model_alias() or DEFAULT_MODEL
     if loaded_alias in MODELS:
         prov_key_env = PROVIDERS.get(MODELS[loaded_alias].get("provider", ""), {}).get("api_key_env", "")
         if prov_key_env and not os.getenv(prov_key_env, ""):
             print(c(YELLOW,
                 f"  ⚠ API key for session model '{loaded_alias}' is not configured; "
-                f"falling back to default model '{DEFAULT_MODEL}'"))
-            session.model_alias = default_model_alias() or DEFAULT_MODEL
+                f"falling back to default model '{fallback_alias}'"))
+            session.model_alias = fallback_alias
         else:
             session.model_alias = loaded_alias
     else:
         print(c(YELLOW,
             f"  ⚠ Model alias '{loaded_alias}' from the session is no longer valid; "
-            f"falling back to default model '{DEFAULT_MODEL}'"))
-        session.model_alias = default_model_alias() or DEFAULT_MODEL
+            f"falling back to default model '{fallback_alias}'"))
+        session.model_alias = fallback_alias
 
     session.cwd = str(snapshot.runtime.get("cwd", ""))
     session.workspace_dir = str(snapshot.runtime.get("workspace_dir", "")) or stable_workspace_dir(sid)
@@ -731,11 +747,16 @@ def session_load(session, query: str) -> str:
             name="",
             model=session.model_alias,
             cwd=session.cwd,
-            config_dict=dynamic_config_snapshot(),
+            config_dict=_persistable_config(dynamic_config_snapshot()),
             workspace_dir=session.workspace_dir,
         )
     try:
-        cfg = dict(snapshot.runtime.get("config", {}))
+        # Strip runtime-only keys from old snapshots too: a stored
+        # permission_mode must not silently re-arm itself on load.  Clear
+        # any current value as well so the loaded session starts from the
+        # default mode until the operator runs /permission again.
+        cfg = _persistable_config(dict(snapshot.runtime.get("config", {})))
+        runtime_config().pop("permission_mode", None)
         update_dynamic_config(cfg)
         # Snapshots taken before the effort ladder carry limits but no
         # `effort_level`.  Recover it from the limits themselves so loading an

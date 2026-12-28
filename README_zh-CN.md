@@ -29,7 +29,7 @@ pip install -e ".[dev]"
 pawn
 ```
 
-第一次运行会进入 API 配置向导。项目不再内置任何预设 provider 或模型别名，由用户自行填写接口地址、密钥和模型，支持三种主流兼容格式：**OpenAI Chat Completions**（`/chat/completions`）、**Anthropic Messages**（`/messages`）与 **OpenAI Responses**（`/responses`）。密钥保存在 `~/.pawnlogic/.env`，不会写进项目目录。
+第一次运行会进入 API 配置向导。项目不再内置任何预设 provider 或模型别名，由用户自行填写接口地址、密钥和模型，支持三种主流兼容格式：**OpenAI Chat Completions**（`/chat/completions`）、**Anthropic Messages**（`/messages`）与 **OpenAI Responses**（`/responses`）。密钥保存在 `~/.pawnlogic/.env`，不会写进项目目录。从带预设的旧版本升级、且只设置了旧的 `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` 时，对应 provider 会自动迁移到 `~/.pawnlogic/custom_providers.json`。
 
 ## 使用
 

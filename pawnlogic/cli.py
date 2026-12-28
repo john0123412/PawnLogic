@@ -86,7 +86,7 @@ try:
     # Provider/key helpers used by main()'s startup wizard. Their canonical
     # definitions live in core/commands/provider.py (loaded eagerly by
     # core.commands.__init__).
-    from core.commands.provider import _run_key_wizard, _visible_models
+    from core.commands.provider import _visible_models
 except ImportError as _startup_import_error:
     _fatal_startup_import_error(_startup_import_error)
 
@@ -1014,7 +1014,7 @@ async def _main_impl():
 
     key_ok, key_env = validate_api_key(session.model_alias)
     key_line = (c(GREEN,  f"  key   : {key_env} ✓")
-                if key_ok else c(RED, f"  key   : {key_env} not configured  <- configure with /setkey"))
+                if key_ok else c(RED, f"  key   : {key_env} not configured  <- configure with /provider add"))
 
     state_exists = (Path(session.cwd) / STATE_FILENAME).exists()
     state_line   = (c(GREEN, f"  state : {STATE_FILENAME} detected; goal injected ✓")

@@ -485,6 +485,16 @@ def is_challenge_workspace(path: str | Path) -> bool:
     return all((directory / name).is_dir() for name in CTF_LAYOUT_DIRS)
 
 
+def _is_within(path: Path, base: Path) -> bool:
+    """Return True when *path* resolves to *base* or a directory under it."""
+    try:
+        resolved = path.expanduser().resolve()
+        base_resolved = base.expanduser().resolve()
+    except OSError:
+        return False
+    return resolved == base_resolved or base_resolved in resolved.parents
+
+
 def _attachment_stem(filename: str) -> str:
     lowered = filename.lower()
     for suffix in _COMPOUND_SUFFIXES:
@@ -672,20 +682,31 @@ def _dir_is_empty(path: Path) -> bool:
         return False
 
 
+def _child_reusable(parent: Path, candidate: Path) -> bool:
+    """Return True when an existing child dir may be reused as the challenge.
+
+    A symlinked child that resolves outside *parent* is never reused:
+    adopting it would write the layout (including scripts/) into an
+    external directory the operator did not choose.
+    """
+    if not candidate.is_dir() or not _is_within(candidate, parent):
+        return False
+    return is_challenge_workspace(candidate) or _dir_is_empty(candidate)
+
+
 def _available_child(parent: Path, name: str) -> Path:
     """Pick parent/name, reusing it when it is a challenge dir or empty."""
     candidate = parent / name
-    if not candidate.exists():
+    if not candidate.exists() and not candidate.is_symlink():
         return candidate
-    if candidate.is_dir() and (is_challenge_workspace(candidate) or _dir_is_empty(candidate)):
+    if _child_reusable(parent, candidate):
         return candidate
     index = 2
     while True:
         alternative = parent / f"{name}-{index}"
-        if not alternative.exists() or (
-            alternative.is_dir()
-            and (is_challenge_workspace(alternative) or _dir_is_empty(alternative))
-        ):
+        if not alternative.exists() and not alternative.is_symlink():
+            return alternative
+        if _child_reusable(parent, alternative):
             return alternative
         index += 1
 
@@ -722,11 +743,14 @@ def remember_active_challenge(base_dir: str | Path, challenge_dir: str | Path) -
 
 
 def active_challenge_for(base_dir: str | Path) -> Path | None:
-    recorded = _load_active_map().get(str(Path(base_dir).expanduser().resolve()))
+    base = Path(base_dir).expanduser()
+    recorded = _load_active_map().get(str(base.resolve()))
     if not recorded:
         return None
     candidate = Path(recorded)
-    if candidate.is_dir() and is_challenge_workspace(candidate):
+    # The active map is a hint, not an authority: a stale or tampered record
+    # must not redirect challenge writes outside the working directory.
+    if candidate.is_dir() and is_challenge_workspace(candidate) and _is_within(candidate, base):
         return candidate
     return None
 
@@ -839,11 +863,14 @@ def init_challenge_workspace(
     existing = load_ctf_metadata(target, strict=True) if target.exists() else None
     display_name = _clean_text(requested_name) if requested else ""
     fallback_name = display_name or (existing.challenge_name if existing else "") or target.name
+    # Re-running init on an existing challenge merges into its metadata:
+    # fields already recorded (above all challenge_name) are preserved and
+    # only gaps are filled from the new invocation.
     metadata = init_ctf_metadata(
         target,
-        challenge_name=display_name or ("" if existing and existing.challenge_name else fallback_name),
-        category=category,
-        source=source,
+        challenge_name="" if existing and existing.challenge_name else fallback_name,
+        category="" if existing and existing.category else category,
+        source="" if existing and existing.source else source,
     )
     if inferred_category and not metadata.category:
         metadata.category = inferred_category
@@ -882,7 +909,10 @@ def resolve_challenge_dir(session: Any, base_dir: str | Path | None = None) -> P
             children = [
                 child
                 for child in base.iterdir()
-                if child.is_dir() and not child.name.startswith(".") and is_challenge_workspace(child)
+                if child.is_dir()
+                and not child.name.startswith(".")
+                and _is_within(child, base)
+                and is_challenge_workspace(child)
             ]
         except OSError:
             children = []

@@ -29,7 +29,7 @@ pip install -e ".[dev]"
 pawn
 ```
 
-First run opens provider setup. No preset providers or model aliases are bundled — enter your own endpoint using any of the three mainstream API formats: **OpenAI Chat Completions** (`/chat/completions`), **Anthropic Messages** (`/messages`), or **OpenAI Responses** (`/responses`). Keys are stored in `~/.pawnlogic/.env`, outside the repository.
+First run opens provider setup. No preset providers or model aliases are bundled — enter your own endpoint using any of the three mainstream API formats: **OpenAI Chat Completions** (`/chat/completions`), **Anthropic Messages** (`/messages`), or **OpenAI Responses** (`/responses`). Keys are stored in `~/.pawnlogic/.env`, outside the repository. Upgrading from a preset-based release with only a legacy `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` set migrates that provider into `~/.pawnlogic/custom_providers.json` automatically.
 
 ## Usage
 

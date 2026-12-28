@@ -21,7 +21,6 @@ import pytest
 from pawnlogic import headless
 from pawnlogic.headless import HeadlessServer, make_event
 
-from config.providers import DEFAULT_MODEL
 
 ROOT = Path(__file__).resolve().parent.parent
 

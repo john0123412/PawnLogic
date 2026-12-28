@@ -62,7 +62,12 @@ across code, tests, and documentation.
 - No preset providers or model aliases are bundled. The user adds their own
   endpoint with the first-run wizard or `/provider add`, using one of the three
   supported formats: OpenAI Chat Completions, Anthropic Messages, or OpenAI
-  Responses.
+  Responses. The one exception is the one-time legacy migration: an install
+  with only a legacy `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` /
+  `ANTHROPIC_API_KEY` and no custom provider configuration gets equivalent
+  explicit entries written to `custom_providers.json` on load. Existing
+  custom configuration is never migrated over, and a fresh install without
+  a legacy key sees no presets.
 - User-added providers are inactive by default.
 - Multiple user-added providers may be active at the same time, but activation
   must be explicit through `/provider activate <name>` or the provider TUI.
@@ -458,7 +463,8 @@ individually is not evidence for their combination.
 under ignored `.codex_goals/` or `.agent-work/`, and enforces one-run locking
 and a wall-clock timeout. Paid API smoke, dependency installation, and remote
 Git operations require separate explicit flags. See
-`docs/codex-wsl2-automation.md` for recovery and cleanup.
+the maintainer-local recovery and cleanup notes (kept outside this
+repository).
 
 ## Release And PyPI Publishing Rules
 
@@ -706,18 +712,17 @@ are source-checkout or user-installed assets; pip/curl installations should use
   Per-release narrative belongs in `CHANGELOG.md`, not here.
 - Runtime version source of truth: `config/paths.py:VERSION`.
 - **Do not edit this section as a release log.** Per-release narrative
-  belongs in `CHANGELOG.md`; design narrative belongs in `docs/plans/` and
-  `docs/adr/`. Keep only: the current version, the open owner items, and
+  belongs in `CHANGELOG.md`; design decisions belong in `docs/adr/`.
+  Maintainer plans and notes are kept outside this repository. Keep only: the current version, the open owner items, and
   the invariants below. Before rewriting, verify the release state
   against PyPI, the GitHub Release, and the remote tag — never a local
   `git tag` alone.
 - 0.3.7's inline-terminal rebuild is complete and shipped: merged by PR
-  #124, released in `v0.3.7`, plan moved to Completed Plans in
-  `docs/plans/INDEX.md`, architecture captured by
+  #124, released in `v0.3.7`, architecture captured by
   [ADR 0010](docs/adr/0010-inline-terminal-modal.md) (**Accepted**). Its
   fixes are the live-terminal, selector, queue, and Esc-semantics
   invariants recorded under Known Risks.
-- Phase 2 shipped in `0.3.9` (plan: `docs/plans/p2-steer-and-headless-frontends.md`):
+- Phase 2 shipped in `0.3.9`:
   the Esc-steer handoff, the Python reference client, and the ratatui
   crate with a golden-fixture protocol freeze. Release tags now also
   attach `pawnlogic-tui-<version>-x86_64-unknown-linux-gnu.tar.gz` plus
@@ -781,7 +786,7 @@ fail; do not list a module here before CI checks it.
 ## Known Risks
 
 Each entry is an invariant plus the specific mistake that reintroduces the
-bug. Incident history lives in `CHANGELOG.md` and `docs/plans/`; the test
+bug. Incident history lives in `CHANGELOG.md` and `docs/adr/`; the test
 name at the end is the gate that fails if the invariant is broken.
 
 ### Provider, billing, and effort
@@ -1671,6 +1676,20 @@ name at the end is the gate that fails if the invariant is broken.
 
 ### Execution and policy boundaries
 
+- **Host fetch authorization and container egress scope are separate.**
+  `PAWNLOGIC_CTF_TARGETS` alone authorizes host-side fetches (loopback only
+  when a loopback target is explicitly listed); `PAWNLOGIC_DOCKER_EGRESS_ALLOW`
+  scopes disposable-container egress and must never widen what the host
+  process may reach. Merging the two env vars into one authorized set
+  reintroduces the leak.
+  `tests/test_blocker_regressions.py::test_docker_egress_allow_does_not_authorize_host_fetch`
+  is the gate.
+- **`permission_mode` is runtime-only and must not ride a session snapshot.**
+  Persisting it silently restores `auto` (CONFIRM-tier shell ops
+  auto-approved) on every later load; the operator re-chooses it per session
+  with `/permission`. `core/persistence.py` strips it on save and on load.
+  `tests/test_blocker_regressions.py::test_permission_mode_auto_is_not_saved_or_restored`
+  is the gate.
 - **Security Tools must not bypass the shared Tool Registry, Operation Policy,
   or Network Policy.** A tool wanting a policy decision calls the pure
   `classify_host_process()` / `classify_shell_command()`, as
@@ -1885,7 +1904,8 @@ name at the end is the gate that fails if the invariant is broken.
 For broad code changes:
 
 1. Read `AGENT.md` (this file).
-2. Read the active plan under `docs/plans/`.
+2. Read the maintainer's active plan if one was provided for the task
+   (plans are kept outside this repository).
 3. Refresh the code index: `python tools/code_index.py build`
 4. Use the index: `python tools/code_index.py symbol <name>` / `refs <name>`
 5. Run narrow tests first, then wider validation before committing.

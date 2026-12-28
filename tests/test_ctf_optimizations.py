@@ -13,7 +13,6 @@ import socketserver
 import threading
 from types import SimpleNamespace
 
-import pytest
 
 
 # ── 1. Multi-toolchain calling fixes ─────────────────────────────────
@@ -232,7 +231,7 @@ def test_no_presets_and_safe_empty_lookups(monkeypatch):
     import config.providers as cp
     from core.provider_formats import VALID_API_FORMATS
 
-    assert VALID_API_FORMATS == {"openai", "anthropic", "responses"}
+    assert {"openai", "anthropic", "responses"} == VALID_API_FORMATS
     monkeypatch.setattr(cp, "_providers_initialized", True)
     monkeypatch.setattr(cp, "PROVIDERS", {})
     monkeypatch.setattr(cp, "MODELS", {})

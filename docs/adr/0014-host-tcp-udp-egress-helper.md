@@ -151,7 +151,8 @@ success.
 
 ## Consequences
 
-The stage-one runbook is [host-egress-stage-one.md](../runbooks/host-egress-stage-one.md).
+The stage-one runbook was removed when maintainer notes moved out of
+this repository.
 The read-only prerequisite CLI reports missing binaries/administrator access
 and initializes all matrix rows as `not_run`; even a ready prerequisite report
 never authorizes activation or installs a sudoers entry.

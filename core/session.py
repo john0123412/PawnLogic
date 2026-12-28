@@ -686,12 +686,13 @@ _MAX_PLAN_ONLY_RECOVERIES = _plan_guard.MAX_PLAN_ONLY_RECOVERIES
 
 _URGENT_THRESHOLD_SEC = 30   # trigger URGENT_MODE when remaining time is below 30s
 
-# Fast model candidates used for automatic switching under time pressure.
-_URGENT_MODEL_CANDIDATES = [
-    "ds-v4-flash",
-    "claude-haiku",
-    "gpt-4.1",
-]
+def _urgent_model_candidates() -> list[str]:
+    """Fast configured models for automatic switching under time pressure.
+
+    Derived from the live model table: no preset aliases are bundled, so a
+    hard-coded candidate list would silently never match.
+    """
+    return [alias for alias in MODELS if is_fast_model(alias)]
 
 _LOGIC_REFRESH_INTERVAL = 20   # Trigger a phase summary every 20 iterations.
 
@@ -2162,7 +2163,7 @@ class AgentSession:
             model_alias=self.model_alias,
             is_fast_model=is_fast_model,
             find_fast_peer=find_fast_peer,
-            candidates=_URGENT_MODEL_CANDIDATES,
+            candidates=_urgent_model_candidates(),
             available_models=MODELS,
             validate_api_key=validate_api_key,
         )

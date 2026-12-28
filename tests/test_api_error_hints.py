@@ -51,7 +51,7 @@ def test_bearer_over_a_bearer_protocol_is_just_a_key_problem() -> None:
     # changes nothing and "check the Auth setting" would be advice to change a
     # setting that is already correct.
     for api_format in ("openai", "responses"):
-        assert "/setkey" in auth_failure_hint(api_format, "bearer")
+        assert "/provider add" in auth_failure_hint(api_format, "bearer")
 
 
 @pytest.mark.parametrize("api_format", ["openai", "anthropic", "responses"])
@@ -96,7 +96,7 @@ def test_auto_over_a_bearer_protocol_keeps_the_generic_key_guidance() -> None:
     # point at and the key really is the thing to check.
     for api_format in ("openai", "responses"):
         assert auth_failure_hint(api_format, "auto") == (
-            "API key is missing or invalid; reconfigure it with /setkey."
+            "API key is missing or invalid; reconfigure the provider with /provider add."
         )
 
 
