@@ -7,6 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Security
+- Host operation policy now inspects shell and interpreter wrappers before
+  `run_shell` starts a subprocess. Destructive commands hidden behind
+  `sh -c` / `bash -lc` / `busybox sh -c` (including absolute interpreter
+  paths, combined short flags, and nested wrappers) are classified with the
+  same deny/confirm rules as a direct command, and inline
+  `python3 -c` / `perl -e` / `node -e` payloads are checked for those
+  destructive fragments instead of path/redirection only. Reads of system
+  secret files (`/etc/shadow`, `/proc/*/environ`, `/root/`) are denied;
+  world-readable `/etc/passwd` stays allowed for ordinary host inspection
+  and CTF workflows. Reported by infinixhotplay2376.
+
 ### Docs
 - Model sections in both READMEs explain that the newest gated frontier
   releases (OpenAI GPT-6.2 Astra/Sol, Anthropic Claude Fable 5.2/Mythos 5.2)
