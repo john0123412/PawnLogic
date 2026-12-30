@@ -170,8 +170,31 @@ def _sensitive_roots() -> list[Path]:
         Path("~/.kube"),
         Path("~/.pawnlogic/.env"),
         _default_pawnlogic_home() / ".env",
+        # Root's home holds host credentials even when the agent is not root.
+        Path("/root"),
     ]
     return [Path(os.path.realpath(os.path.expandvars(os.path.expanduser(str(p))))) for p in roots]
+
+
+def _system_secret_files() -> list[Path]:
+    files = [
+        Path("/etc/shadow"),
+        Path("/etc/gshadow"),
+        Path("/etc/shadow-"),
+        Path("/etc/gshadow-"),
+    ]
+    return [Path(os.path.realpath(path)) for path in files]
+
+
+def _path_is_proc_environ(path: Path) -> bool:
+    """True for process-environment dumps such as /proc/self/environ."""
+    parts = path.parts
+    return (
+        len(parts) >= 4
+        and parts[0] == "/"
+        and parts[1] == "proc"
+        and path.name == "environ"
+    )
 
 
 def _system_write_roots() -> list[Path]:
@@ -187,7 +210,11 @@ def _system_write_roots() -> list[Path]:
 
 
 def _path_is_sensitive(path: Path) -> bool:
-    return any(_is_within(path, root) for root in _sensitive_roots())
+    if any(_is_within(path, root) for root in _sensitive_roots()):
+        return True
+    if any(path == secret or _is_within(path, secret) for secret in _system_secret_files()):
+        return True
+    return _path_is_proc_environ(path)
 
 
 def _path_is_system_write(path: Path) -> bool:
@@ -233,7 +260,34 @@ def _redirection_targets(command: str, cwd: str | Path) -> list[tuple[str, Path]
 _WRAPPER_INTERPRETERS = frozenset(
     {"python", "python2", "python3", "perl", "ruby", "node", "nodejs", "php"}
 )
-_WRAPPER_CODE_FLAGS = frozenset({"-c", "-e", "-r"})
+_WRAPPER_CODE_FLAGS = frozenset({"-c", "-e", "-r", "--eval"})
+_SHELL_INTERPRETERS = frozenset(
+    {"sh", "bash", "dash", "zsh", "ksh", "ash", "mksh", "csh", "tcsh"}
+)
+_COMMAND_PREFIXES = frozenset(
+    {"env", "sudo", "command", "exec", "nice", "nohup", "builtin", "time"}
+)
+_PREFIX_FLAGS_WITH_ARG = frozenset(
+    {
+        "-u",
+        "-g",
+        "-C",
+        "-D",
+        "-h",
+        "-p",
+        "-r",
+        "-t",
+        "-U",
+        "-n",
+        "-T",
+        "--user",
+        "--group",
+        "--unset",
+        "--chdir",
+        "--adjustment",
+    }
+)
+_MAX_WRAPPER_DEPTH = 8
 
 _CODE_LITERAL_RE = re.compile(
     r"'([^'\\]*(?:\\.[^'\\]*)*)'|\"([^\"\\]*(?:\\.[^\"\\]*)*)\""
@@ -263,6 +317,157 @@ def _wrapper_code_argument(tokens: list[str]) -> str | None:
     return None
 
 
+def _command_name(token: str) -> str:
+    return Path(_strip_shell_token(token)).name.lower()
+
+
+def _is_env_assignment(token: str) -> bool:
+    if not token or token.startswith("-") or "=" not in token:
+        return False
+    key, _, _value = token.partition("=")
+    return bool(key) and all(ch.isalnum() or ch == "_" for ch in key)
+
+
+def _shell_dash_c_payload(args: list[str]) -> str | None:
+    """Return the command string of a shell ``-c`` invocation, if present."""
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg == "--":
+            index += 1
+            continue
+        is_command_flag = arg in {"-c", "--command"} or (
+            arg.startswith("-")
+            and not arg.startswith("--")
+            and "c" in arg[1:]
+        )
+        if is_command_flag:
+            if index + 1 < len(args):
+                return args[index + 1]
+            return None
+        if arg.startswith("-"):
+            index += 1
+            continue
+        return None
+    return None
+
+
+def _shell_wrapper_command(tokens: list[str]) -> str | None:
+    """Extract the inner command of ``sh -c`` / ``bash -lc`` / ``busybox sh -c``.
+
+    Prefixes such as ``sudo`` and ``env`` are skipped only for wrapper
+    discovery so ``sudo echo ok`` still classifies as a sudo misuse pattern.
+    """
+    index = 0
+    while index < len(tokens) and _is_env_assignment(tokens[index]):
+        index += 1
+    if index >= len(tokens):
+        return None
+
+    start_name = _command_name(tokens[index])
+    if (
+        start_name not in _SHELL_INTERPRETERS
+        and start_name != "busybox"
+        and start_name not in _COMMAND_PREFIXES
+    ):
+        return None
+
+    scan_from = index
+    while scan_from < len(tokens):
+        token = tokens[scan_from]
+        name = _command_name(token)
+        if _is_env_assignment(token) or name in _COMMAND_PREFIXES or name == "busybox":
+            scan_from += 1
+            continue
+        if token.startswith("-"):
+            takes_arg = token in _PREFIX_FLAGS_WITH_ARG or token.split("=", 1)[0] in {
+                "--user",
+                "--group",
+                "--unset",
+                "--chdir",
+                "--adjustment",
+            }
+            scan_from += 1
+            if (
+                takes_arg
+                and scan_from < len(tokens)
+                and not tokens[scan_from].startswith("-")
+                and _command_name(tokens[scan_from]) not in _SHELL_INTERPRETERS
+                and _command_name(tokens[scan_from]) != "busybox"
+            ):
+                scan_from += 1
+            continue
+        if name in _SHELL_INTERPRETERS:
+            return _shell_dash_c_payload(tokens[scan_from + 1 :])
+        return None
+    return None
+
+
+def _payload_command_candidates(code: str) -> list[str]:
+    """Collect shell-like fragments embedded in interpreter inline code."""
+    candidates = [code]
+    literals = _code_string_literals(code)
+    candidates.extend(literals)
+    if len(literals) >= 2:
+        candidates.append(" ".join(literals))
+    unique: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        text = candidate.strip()
+        if text and text not in seen:
+            seen.add(text)
+            unique.append(text)
+    return unique
+
+
+def _rebind_decision(
+    decision: OperationDecision, command: str, rule_prefix: str
+) -> OperationDecision:
+    return OperationDecision(
+        action=decision.action,
+        risk=decision.risk,
+        reason=decision.reason,
+        matched_rule=f"{rule_prefix}{decision.matched_rule}",
+        redacted_command=redact_command(command),
+    )
+
+
+def _stricter_decision(
+    left: OperationDecision, right: OperationDecision
+) -> OperationDecision:
+    rank = {
+        OperationAction.ALLOW: 0,
+        OperationAction.CONFIRM: 1,
+        OperationAction.DENY: 2,
+    }
+    return left if rank[left.action] >= rank[right.action] else right
+
+
+def _classify_wrapper_payload(
+    code: str,
+    cwd: Path,
+    workspace: Path,
+    command: str,
+    depth: int,
+) -> OperationDecision | None:
+    """Run full command classification against interpreter payload fragments."""
+    strictest: OperationDecision | None = None
+    for candidate in _payload_command_candidates(code):
+        decision = classify_shell_command(
+            candidate,
+            cwd=cwd,
+            workspace_dir=workspace,
+            _depth=depth + 1,
+        )
+        if decision.action is OperationAction.ALLOW:
+            continue
+        rebound = _rebind_decision(decision, command, "wrapper_interpreter:")
+        if rebound.action is OperationAction.DENY:
+            return rebound
+        strictest = rebound if strictest is None else _stricter_decision(strictest, rebound)
+    return strictest
+
+
 def _code_string_literals(code: str) -> list[str]:
     """Extract single/double-quoted string literals from a code string."""
     literals = []
@@ -277,7 +482,8 @@ def _wrapper_payload_violation(
     """Re-run path/redirection checks against inline interpreter code.
 
     Returns (action, matched_rule) when the embedded code references or
-    writes a protected path, else None.
+    writes a protected path, else None. Destructive commands hidden in the
+    payload are classified separately by ``_classify_wrapper_payload``.
     """
     code_tokens = _split_shell(code)
     rule = _critical_path_mentioned(code, code_tokens, cwd)
@@ -446,15 +652,45 @@ def classify_shell_command(
     *,
     cwd: str | Path,
     workspace_dir: str | Path | None = None,
+    _depth: int = 0,
 ) -> OperationDecision:
     """Classify a host shell command before execution."""
     cwd_path = Path(cwd).expanduser().resolve()
     workspace = Path(workspace_dir or cwd_path).expanduser().resolve()
     tokens = _split_shell(command)
 
+    if _depth > _MAX_WRAPPER_DEPTH:
+        return _decision(
+            OperationAction.DENY,
+            RiskLevel.CRITICAL,
+            "Nested shell or interpreter wrappers exceed the inspection depth.",
+            "wrapper_depth_exceeded",
+            command,
+        )
+
+    nested_decision: OperationDecision | None = None
+
+    # Shell wrappers hide the real command in a -c string. Classify that
+    # inner command with the same policy, including nested wrappers.
+    shell_payload = _shell_wrapper_command(tokens)
+    if shell_payload:
+        nested_decision = _rebind_decision(
+            classify_shell_command(
+                shell_payload,
+                cwd=cwd_path,
+                workspace_dir=workspace,
+                _depth=_depth + 1,
+            ),
+            command,
+            "shell_wrapper:",
+        )
+        if nested_decision.action is OperationAction.DENY:
+            return nested_decision
+
     # Wrapper interpreters (python3 -c, perl -e, ...) hide their real path
     # and redirection surface inside an inline code string. Extract it and
-    # re-run the path/redirection checks against its contents.
+    # re-run the path/redirection checks against its contents, then classify
+    # embedded shell fragments so destructive payloads cannot skip the gate.
     wrapper_code = _wrapper_code_argument(tokens)
     if wrapper_code:
         violation = _wrapper_payload_violation(wrapper_code, cwd_path, workspace)
@@ -466,6 +702,17 @@ def classify_shell_command(
                 "Inline interpreter code (-c/-e/-r) touches a protected path.",
                 rule,
                 command,
+            )
+        payload_decision = _classify_wrapper_payload(
+            wrapper_code, cwd_path, workspace, command, _depth
+        )
+        if payload_decision is not None:
+            if payload_decision.action is OperationAction.DENY:
+                return payload_decision
+            nested_decision = (
+                payload_decision
+                if nested_decision is None
+                else _stricter_decision(nested_decision, payload_decision)
             )
 
     critical_rule = _critical_path_mentioned(command, tokens, cwd_path)
@@ -598,21 +845,27 @@ def classify_shell_command(
 
     legacy_match = _legacy_misuse_match(command)
     if legacy_match:
-        return _decision(
+        allowed = _decision(
             OperationAction.ALLOW,
             RiskLevel.MEDIUM,
             "Command matches a misuse-risk pattern; this is classified, not sandbox-blocked.",
             f"misuse_pattern:{legacy_match}",
             command,
         )
+        if nested_decision is not None and nested_decision.action is not OperationAction.ALLOW:
+            return _stricter_decision(nested_decision, allowed)
+        return allowed
 
-    return _decision(
+    allowed = _decision(
         OperationAction.ALLOW,
         RiskLevel.LOW,
         "No high-risk shell operation detected.",
         "default_allow",
         command,
     )
+    if nested_decision is not None and nested_decision.action is not OperationAction.ALLOW:
+        return _stricter_decision(nested_decision, allowed)
+    return allowed
 
 
 def is_eval_mode(argv: list[str] | None = None) -> bool:

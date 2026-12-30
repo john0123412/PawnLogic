@@ -204,6 +204,24 @@ def test_run_shell_critical_sensitive_path_denies_before_popen(
     assert decision.risk == RiskLevel.CRITICAL
 
 
+def test_run_shell_wrapped_destructive_command_denies_before_popen(
+    shell_workspace,
+    monkeypatch,
+):
+    _set_tty(monkeypatch, True)
+    monkeypatch.setattr(sys, "argv", ["pawn"])
+    calls = _install_fake_popen(monkeypatch)
+    audits = _capture_policy_audit(monkeypatch)
+
+    output = file_ops._run('sh -c "rm -rf /"', cwd=str(shell_workspace), env={})
+
+    assert "SECURITY BLOCK" in output
+    assert calls == []
+    decision = audits[0]["decision"]
+    assert decision.action == OperationAction.DENY
+    assert decision.risk == RiskLevel.CRITICAL
+
+
 def test_run_shell_critical_docker_socket_denies_before_popen(
     shell_workspace,
     monkeypatch,
